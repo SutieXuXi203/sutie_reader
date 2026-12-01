@@ -13,7 +13,33 @@ import {
 } from 'lucide-react';
 import { getOptimizedImageUrl } from '@/lib/utils';
 import { UserRoleSelect } from '@/components/UserRoleSelect';
+import { useIsDesktop } from '@/hooks/use-media-query';
 import { AdminUser, DeletedAccountRecord } from '../types';
+
+const DATE_FORMATTER = new Intl.DateTimeFormat('vi-VN', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+});
+
+const DATETIME_FORMATTER = new Intl.DateTimeFormat('vi-VN', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+});
+
+function formatShortDate(value: string): string {
+    const d = new Date(value);
+    return Number.isNaN(d.getTime()) ? '' : DATE_FORMATTER.format(d);
+}
+
+function formatDateTime(value?: string): string {
+    if (!value) return '--';
+    const d = new Date(value);
+    return Number.isNaN(d.getTime()) ? '--' : DATETIME_FORMATTER.format(d);
+}
 
 interface UsersTabProps {
     isActive: boolean;
@@ -29,6 +55,10 @@ interface UsersTabProps {
     isDeletedAccountsLoading: boolean;
     onRefreshDeletedAccounts: () => void;
     searchQuery: string;
+    usersPage?: number;
+    onUsersPageChange?: (page: number) => void;
+    deletedAccountsPage?: number;
+    onDeletedAccountsPageChange?: (page: number) => void;
 }
 
 const ROWS_PER_PAGE = 5;
@@ -86,6 +116,7 @@ const UserTableRow = memo(function UserTableRow({
 
     const isAdminUser = user.role === 'admin';
     const isVerified = Boolean(user.isVerified);
+    const createdAtText = useMemo(() => formatShortDate(user.createdAt), [user.createdAt]);
 
     return (
         <tr className="group hover:bg-secondary/70 dark:hover:bg-primary/10 transition-colors">
@@ -94,7 +125,7 @@ const UserTableRow = memo(function UserTableRow({
                     <div className="relative shrink-0">
                         <div className="relative w-10 h-10 rounded-[8px] overflow-hidden bg-card">
                             {user.avatar ? (
-                                <Image src={getOptimizedImageUrl(user.avatar)} alt={user.name || 'Avatar'} fill className="object-cover" unoptimized />
+                                <Image src={getOptimizedImageUrl(user.avatar)} alt={user.name || 'Avatar'} fill loading="lazy" decoding="async" className="object-cover" unoptimized />
                             ) : (
                                 <User className="w-5 h-5 m-2.5 text-primary/80" />
                             )}
@@ -146,7 +177,7 @@ const UserTableRow = memo(function UserTableRow({
                 )}
             </td>
             <td className="px-5 py-4 text-sm text-muted-foreground text-center whitespace-nowrap border-r border-border/40 last:border-r-0">
-                {new Date(user.createdAt).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' })}
+                {createdAtText}
             </td>
             <td className="px-5 py-4 border-r border-border/40 last:border-r-0">
                 <div className="flex justify-center">
@@ -190,14 +221,15 @@ const UserMobileCard = memo(function UserMobileCard({
 
     const isAdminUser = user.role === 'admin';
     const isVerified = Boolean(user.isVerified);
+    const createdAtText = useMemo(() => formatShortDate(user.createdAt), [user.createdAt]);
 
     return (
-        <article className="rounded-[8px] border border-border/70 bg-card/55 p-3 shadow-sm">
+        <article className="rounded-[8px] border border-border/70 bg-card/75 p-3 shadow-sm">
             <div className="flex items-start gap-3">
                 <div className="relative shrink-0">
                     <div className="relative h-11 w-11 overflow-hidden rounded-[8px] bg-card">
                         {user.avatar ? (
-                            <Image src={getOptimizedImageUrl(user.avatar)} alt={user.name || 'Avatar'} fill className="object-cover" unoptimized />
+                            <Image src={getOptimizedImageUrl(user.avatar)} alt={user.name || 'Avatar'} fill loading="lazy" decoding="async" className="object-cover" unoptimized />
                         ) : (
                             <User className="w-5 h-5 m-3 text-primary/80" />
                         )}
@@ -246,7 +278,7 @@ const UserMobileCard = memo(function UserMobileCard({
                 </div>
                 <div className="text-right">
                     <p>Ngày tham gia</p>
-                    <p className="mt-0.5 font-medium text-foreground/80">{new Date(user.createdAt).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' })}</p>
+                    <p className="mt-0.5 font-medium text-foreground/80">{createdAtText}</p>
                 </div>
             </div>
             <button
@@ -276,63 +308,87 @@ export const UsersTab = memo(
         isDeletedAccountsLoading,
         onRefreshDeletedAccounts,
         searchQuery,
+        usersPage: controlledUsersPage,
+        onUsersPageChange,
+        deletedAccountsPage: controlledDeletedPage,
+        onDeletedAccountsPageChange,
     }: UsersTabProps) {
-        const [usersPage, setUsersPage] = useState(1);
-        const [deletedAccountsPage, setDeletedAccountsPage] = useState(1);
+        const isDesktop = useIsDesktop();
+        const [internalUsersPage, setInternalUsersPage] = useState(1);
+        const [internalDeletedPage, setInternalDeletedPage] = useState(1);
 
-        const lowercaseSearch = useMemo(() => searchQuery.toLowerCase(), [searchQuery]);
+        const usersPage = controlledUsersPage ?? internalUsersPage;
+        const setUsersPage = onUsersPageChange ?? setInternalUsersPage;
+        const deletedAccountsPage = controlledDeletedPage ?? internalDeletedPage;
+        const setDeletedAccountsPage = onDeletedAccountsPageChange ?? setInternalDeletedPage;
+
+        const lowercaseSearch = useMemo(() => searchQuery.trim().toLowerCase(), [searchQuery]);
+
+        const indexedUsers = useMemo(
+            () =>
+                usersList.map((u) => {
+                    const verificationLabel =
+                        u.role === 'admin'
+                            ? 'miễn xác thực'
+                            : Boolean(u.isVerified)
+                                ? 'đã xác thực'
+                                : 'chưa xác thực';
+                    return {
+                        user: u,
+                        searchText: `${u.name || ''} ${u.email || ''} ${verificationLabel}`.toLowerCase(),
+                    };
+                }),
+            [usersList]
+        );
 
         const filteredUsers = useMemo(() => {
             if (!lowercaseSearch) return usersList;
-            return usersList.filter((u) => {
-                const verificationLabel =
-                    u.role === 'admin'
-                        ? 'miễn xác thực'
-                        : Boolean(u.isVerified)
-                            ? 'đã xác thực'
-                            : 'chưa xác thực';
-                return (
-                    u.name?.toLowerCase().includes(lowercaseSearch) ||
-                    u.email?.toLowerCase().includes(lowercaseSearch) ||
-                    verificationLabel.includes(lowercaseSearch)
-                );
-            });
-        }, [usersList, lowercaseSearch]);
+            return indexedUsers
+                .filter((item) => item.searchText.includes(lowercaseSearch))
+                .map((item) => item.user);
+        }, [indexedUsers, usersList, lowercaseSearch]);
+
+        const indexedDeletedAccounts = useMemo(
+            () =>
+                deletedAccounts.map((account) => {
+                    const triggerLabel =
+                        account.deletionTrigger === 'verify'
+                            ? 'xac thuc xác thực'
+                            : account.deletionTrigger === 'system'
+                                ? 'he thong hệ thống'
+                                : 'dang nhap đăng nhập';
+                    const reasonLabel =
+                        account.deletionReason === 'unverified_expired_24h'
+                            ? 'chua xac thuc qua han 24 gio chưa xác thực quá hạn 24 giờ'
+                            : account.deletionReason;
+                    return {
+                        account,
+                        searchText: `${account.name || ''} ${account.email || ''} ${triggerLabel} ${reasonLabel}`.toLowerCase(),
+                    };
+                }),
+            [deletedAccounts]
+        );
 
         const filteredDeletedAccounts = useMemo(() => {
             if (!lowercaseSearch) return deletedAccounts;
-            return deletedAccounts.filter((account) => {
-                const triggerLabel =
-                    account.deletionTrigger === 'verify'
-                        ? 'xac thuc xác thực'
-                        : account.deletionTrigger === 'system'
-                            ? 'he thong hệ thống'
-                            : 'dang nhap đăng nhập';
-                const reasonLabel =
-                    account.deletionReason === 'unverified_expired_24h'
-                        ? 'chua xac thuc qua han 24 gio chưa xác thực quá hạn 24 giờ'
-                        : account.deletionReason;
-                return (
-                    account.name?.toLowerCase().includes(lowercaseSearch) ||
-                    account.email?.toLowerCase().includes(lowercaseSearch) ||
-                    triggerLabel.includes(lowercaseSearch) ||
-                    reasonLabel.includes(lowercaseSearch)
-                );
-            });
-        }, [deletedAccounts, lowercaseSearch]);
+            return indexedDeletedAccounts
+                .filter((item) => item.searchText.includes(lowercaseSearch))
+                .map((item) => item.account);
+        }, [indexedDeletedAccounts, deletedAccounts, lowercaseSearch]);
 
         const totalUsersPages = Math.max(1, Math.ceil(filteredUsers.length / ROWS_PER_PAGE));
         const totalDeletedAccountsPages = Math.max(1, Math.ceil(filteredDeletedAccounts.length / ROWS_PER_PAGE));
 
+        const activeUsersPage = Math.min(usersPage, totalUsersPages);
+        const activeDeletedPage = Math.min(deletedAccountsPage, totalDeletedAccountsPages);
+
         const paginatedUsers = useMemo(() => {
-            const page = Math.min(usersPage, totalUsersPages);
-            return filteredUsers.slice((page - 1) * ROWS_PER_PAGE, page * ROWS_PER_PAGE);
-        }, [filteredUsers, usersPage, totalUsersPages]);
+            return filteredUsers.slice((activeUsersPage - 1) * ROWS_PER_PAGE, activeUsersPage * ROWS_PER_PAGE);
+        }, [filteredUsers, activeUsersPage]);
 
         const paginatedDeletedAccounts = useMemo(() => {
-            const page = Math.min(deletedAccountsPage, totalDeletedAccountsPages);
-            return filteredDeletedAccounts.slice((page - 1) * ROWS_PER_PAGE, page * ROWS_PER_PAGE);
-        }, [filteredDeletedAccounts, deletedAccountsPage, totalDeletedAccountsPages]);
+            return filteredDeletedAccounts.slice((activeDeletedPage - 1) * ROWS_PER_PAGE, activeDeletedPage * ROWS_PER_PAGE);
+        }, [filteredDeletedAccounts, activeDeletedPage]);
 
         return (
             <div className={isActive ? 'w-full min-h-[360px] lg:min-h-[680px] space-y-3 sm:space-y-4 pb-4' : 'hidden'} aria-hidden={!isActive}>
@@ -362,113 +418,115 @@ export const UsersTab = memo(
                         </div>
                     </div>
 
-                    {/* Mobile view */}
-                    <div className="md:hidden p-3 space-y-3">
-                        {isUsersLoading ? (
-                            <div className="flex flex-col items-center justify-center rounded-[8px] border border-border/60 bg-card/40 px-4 py-12 text-center text-neutral-500">
-                                <Loader2 className="w-8 h-8 animate-spin mb-3 text-primary" />
-                                <p className="text-sm">Đang tải...</p>
-                            </div>
-                        ) : filteredUsers.length === 0 ? (
-                            <div className="rounded-[8px] border border-border/60 bg-card/70 px-4 py-8 text-center">
-                                <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-secondary/80">
-                                    <Users className="w-6 h-6 text-foreground" />
+                    {!isDesktop ? (
+                        /* Mobile view */
+                        <div className="p-3 space-y-3">
+                            {isUsersLoading ? (
+                                <div className="flex flex-col items-center justify-center rounded-[8px] border border-border/60 bg-card/40 px-4 py-12 text-center text-neutral-500">
+                                    <Loader2 className="w-8 h-8 animate-spin mb-3 text-primary" />
+                                    <p className="text-sm">Đang tải...</p>
                                 </div>
-                                <p className="text-sm font-semibold text-foreground">
-                                    {usersLoadError
-                                        ? 'Không tải được danh sách người dùng'
-                                        : searchQuery
-                                            ? 'Không tìm thấy người dùng'
-                                            : 'Chưa có người dùng'}
-                                </p>
-                                {usersLoadError && (
-                                    <p className="mt-1 text-xs text-muted-foreground">{usersLoadError}</p>
-                                )}
-                            </div>
-                        ) : (
-                            paginatedUsers.map((u) => (
-                                <UserMobileCard
-                                    key={u._id}
-                                    user={u}
-                                    isCurrentUser={u.email === currentUserEmail}
-                                    isUpdatingRole={updatingRoleId === u._id}
-                                    onChangeRole={onChangeRole}
-                                    onDeleteUser={onDeleteUser}
-                                />
-                            ))
-                        )}
-                    </div>
-
-                    {/* Desktop table view */}
-                    <div className="hidden md:block overflow-x-auto">
-                        <table className="w-full text-center">
-                            <thead>
-                                <tr className="text-xs font-medium text-muted-foreground border-b border-border bg-secondary/20">
-                                    <th className="px-5 py-4 text-center border-r border-border/60 last:border-r-0">Người dùng</th>
-                                    <th className="px-5 py-4 text-center border-r border-border/60 last:border-r-0">Email</th>
-                                    <th className="px-5 py-4 text-center border-r border-border/60 last:border-r-0">Vai trò</th>
-                                    <th className="px-5 py-4 text-center border-r border-border/60 last:border-r-0">Xác thực</th>
-                                    <th className="px-5 py-4 text-center border-r border-border/60 last:border-r-0">Thời gian hoạt động</th>
-                                    <th className="px-5 py-4 text-center border-r border-border/60 last:border-r-0">Ngày tham gia</th>
-                                    <th className="px-5 py-4 text-center border-r border-border/60 last:border-r-0">Thao tác</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-border">
-                                {isUsersLoading ? (
-                                    <tr>
-                                        <td colSpan={7} className="px-5 py-12 text-center text-neutral-500">
-                                            <Loader2 className="w-8 h-8 animate-spin mx-auto mb-3 text-primary" />
-                                            <p className="text-sm">Đang tải...</p>
-                                        </td>
+                            ) : filteredUsers.length === 0 ? (
+                                <div className="rounded-[8px] border border-border/60 bg-card/70 px-4 py-8 text-center">
+                                    <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-secondary/80">
+                                        <Users className="w-6 h-6 text-foreground" />
+                                    </div>
+                                    <p className="text-sm font-semibold text-foreground">
+                                        {usersLoadError
+                                            ? 'Không tải được danh sách người dùng'
+                                            : searchQuery
+                                                ? 'Không tìm thấy người dùng'
+                                                : 'Chưa có người dùng'}
+                                    </p>
+                                    {usersLoadError && (
+                                        <p className="mt-1 text-xs text-muted-foreground">{usersLoadError}</p>
+                                    )}
+                                </div>
+                            ) : (
+                                paginatedUsers.map((u) => (
+                                    <UserMobileCard
+                                        key={u._id}
+                                        user={u}
+                                        isCurrentUser={u.email === currentUserEmail}
+                                        isUpdatingRole={updatingRoleId === u._id}
+                                        onChangeRole={onChangeRole}
+                                        onDeleteUser={onDeleteUser}
+                                    />
+                                ))
+                            )}
+                        </div>
+                    ) : (
+                        /* Desktop table view */
+                        <div className="overflow-x-auto">
+                            <table className="w-full text-center">
+                                <thead>
+                                    <tr className="text-xs font-medium text-muted-foreground border-b border-border bg-secondary/20">
+                                        <th className="px-5 py-4 text-center border-r border-border/60 last:border-r-0">Người dùng</th>
+                                        <th className="px-5 py-4 text-center border-r border-border/60 last:border-r-0">Email</th>
+                                        <th className="px-5 py-4 text-center border-r border-border/60 last:border-r-0">Vai trò</th>
+                                        <th className="px-5 py-4 text-center border-r border-border/60 last:border-r-0">Xác thực</th>
+                                        <th className="px-5 py-4 text-center border-r border-border/60 last:border-r-0">Thời gian hoạt động</th>
+                                        <th className="px-5 py-4 text-center border-r border-border/60 last:border-r-0">Ngày tham gia</th>
+                                        <th className="px-5 py-4 text-center border-r border-border/60 last:border-r-0">Thao tác</th>
                                     </tr>
-                                ) : filteredUsers.length === 0 ? (
-                                    <tr>
-                                        <td colSpan={7} className="px-5 py-12 text-center">
-                                            <div className="mx-auto max-w-sm rounded-[8px] border border-border/60 bg-card/70 px-6 py-7">
-                                                <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-secondary/80">
-                                                    <Users className="w-6 h-6 text-foreground" />
+                                </thead>
+                                <tbody className="divide-y divide-border">
+                                    {isUsersLoading ? (
+                                        <tr>
+                                            <td colSpan={7} className="px-5 py-12 text-center text-neutral-500">
+                                                <Loader2 className="w-8 h-8 animate-spin mx-auto mb-3 text-primary" />
+                                                <p className="text-sm">Đang tải...</p>
+                                            </td>
+                                        </tr>
+                                    ) : filteredUsers.length === 0 ? (
+                                        <tr>
+                                            <td colSpan={7} className="px-5 py-12 text-center">
+                                                <div className="mx-auto max-w-sm rounded-[8px] border border-border/60 bg-card/70 px-6 py-7">
+                                                    <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-secondary/80">
+                                                        <Users className="w-6 h-6 text-foreground" />
+                                                    </div>
+                                                    <p className="text-sm font-semibold text-foreground">
+                                                        {usersLoadError
+                                                            ? 'Không tải được danh sách người dùng'
+                                                            : searchQuery
+                                                                ? 'Không tìm thấy người dùng'
+                                                                : 'Chưa có người dùng'}
+                                                    </p>
+                                                    {usersLoadError && (
+                                                        <p className="mt-1 text-xs text-muted-foreground">{usersLoadError}</p>
+                                                    )}
                                                 </div>
-                                                <p className="text-sm font-semibold text-foreground">
-                                                    {usersLoadError
-                                                        ? 'Không tải được danh sách người dùng'
-                                                        : searchQuery
-                                                            ? 'Không tìm thấy người dùng'
-                                                            : 'Chưa có người dùng'}
-                                                </p>
-                                                {usersLoadError && (
-                                                    <p className="mt-1 text-xs text-muted-foreground">{usersLoadError}</p>
-                                                )}
-                                            </div>
-                                        </td>
-                                    </tr>
-                                ) : (
-                                    paginatedUsers.map((u) => (
-                                        <UserTableRow
-                                            key={u._id}
-                                            user={u}
-                                            isCurrentUser={u.email === currentUserEmail}
-                                            isUpdatingRole={updatingRoleId === u._id}
-                                            onChangeRole={onChangeRole}
-                                            onDeleteUser={onDeleteUser}
-                                        />
-                                    ))
-                                )}
-                            </tbody>
-                        </table>
-                    </div>
+                                            </td>
+                                        </tr>
+                                    ) : (
+                                        paginatedUsers.map((u) => (
+                                            <UserTableRow
+                                                key={u._id}
+                                                user={u}
+                                                isCurrentUser={u.email === currentUserEmail}
+                                                isUpdatingRole={updatingRoleId === u._id}
+                                                onChangeRole={onChangeRole}
+                                                onDeleteUser={onDeleteUser}
+                                            />
+                                        ))
+                                    )}
+                                </tbody>
+                            </table>
+                        </div>
+                    )}
 
                     {/* Users Pagination */}
                     {filteredUsers.length > 0 && (
                         <div className="px-3 sm:px-5 py-3 border-t border-border/60 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                             <p className="text-xs text-muted-foreground">
-                                Trang {usersPage}/{totalUsersPages} • Hiển thị {paginatedUsers.length}/{filteredUsers.length} tài khoản
+                                Trang {activeUsersPage}/{totalUsersPages} • Hiển thị {paginatedUsers.length}/{filteredUsers.length} tài khoản
                             </p>
                         </div>
                     )}
                     {filteredUsers.length > 0 && totalUsersPages > 1 && (
                         <div className="px-3 sm:px-5 pb-4">
                             <Pagination
-                                page={usersPage}
+                                page={activeUsersPage}
                                 totalPages={totalUsersPages}
                                 onPageChange={setUsersPage}
                             />
@@ -495,136 +553,134 @@ export const UsersTab = memo(
                         </div>
                     </div>
 
-                    {/* Mobile view */}
-                    <div className="md:hidden p-3 space-y-3">
-                        {isDeletedAccountsLoading ? (
-                            <div className="flex flex-col items-center justify-center rounded-[8px] border border-border/60 bg-card/40 px-4 py-12 text-center text-foreground/80">
-                                <Loader2 className="w-8 h-8 animate-spin mb-3 text-primary" />
-                                <p className="text-sm">Đang tải...</p>
-                            </div>
-                        ) : filteredDeletedAccounts.length === 0 ? (
-                            <div className="flex flex-col items-center justify-center rounded-[8px] border border-border/60 bg-card/40 px-4 py-12 text-center text-foreground/80">
-                                <Users className="w-10 h-10 mb-3 text-foreground/55" />
-                                <p className="text-sm">{searchQuery ? 'Không tìm thấy' : 'Chưa có tài khoản bị xóa tự động'}</p>
-                            </div>
-                        ) : (
-                            paginatedDeletedAccounts.map((account) => (
-                                <article key={account._id} className="rounded-[8px] border border-border/70 bg-card/55 p-3 shadow-sm">
-                                    <div className="min-w-0">
-                                        <p className="truncate text-sm font-semibold text-foreground">{account.name || 'Ẩn danh'}</p>
-                                        <p className="mt-0.5 break-all text-xs text-muted-foreground">{account.email}</p>
-                                    </div>
-                                    <div className="mt-3 flex flex-wrap gap-1.5">
-                                        <span className="inline-flex rounded-[8px] bg-neutral-100 px-2 py-1 text-[11px] font-medium text-muted-foreground dark:bg-neutral-800/50">
-                                            {account.deletionTrigger === 'verify'
-                                                ? 'Xác thực'
-                                                : account.deletionTrigger === 'system'
-                                                    ? 'Hệ thống'
-                                                    : 'Đăng nhập'}
-                                        </span>
-                                        <span className="inline-flex rounded-[8px] border border-amber-300/60 bg-amber-100/70 px-2 py-1 text-[11px] font-medium text-amber-700 dark:border-amber-700/60 dark:bg-amber-900/30 dark:text-amber-300">
-                                            Chưa xác thực quá hạn 24h
-                                        </span>
-                                    </div>
-                                    <div className="mt-3 grid grid-cols-2 gap-2 text-[11px] text-muted-foreground">
-                                        <div>
-                                            <p>Hạn xác thực</p>
-                                            <p className="mt-0.5 font-medium text-foreground/80">
-                                                {account.verificationExpiresAt
-                                                    ? new Date(account.verificationExpiresAt).toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
-                                                    : '--'}
-                                            </p>
+                    {!isDesktop ? (
+                        /* Mobile view */
+                        <div className="p-3 space-y-3">
+                            {isDeletedAccountsLoading ? (
+                                <div className="flex flex-col items-center justify-center rounded-[8px] border border-border/60 bg-card/40 px-4 py-12 text-center text-foreground/80">
+                                    <Loader2 className="w-8 h-8 animate-spin mb-3 text-primary" />
+                                    <p className="text-sm">Đang tải...</p>
+                                </div>
+                            ) : filteredDeletedAccounts.length === 0 ? (
+                                <div className="flex flex-col items-center justify-center rounded-[8px] border border-border/60 bg-card/40 px-4 py-12 text-center text-foreground/80">
+                                    <Users className="w-10 h-10 mb-3 text-foreground/55" />
+                                    <p className="text-sm">{searchQuery ? 'Không tìm thấy' : 'Chưa có tài khoản bị xóa tự động'}</p>
+                                </div>
+                            ) : (
+                                paginatedDeletedAccounts.map((account) => (
+                                    <article key={account._id} className="rounded-[8px] border border-border/70 bg-card/75 p-3 shadow-sm">
+                                        <div className="min-w-0">
+                                            <p className="truncate text-sm font-semibold text-foreground">{account.name || 'Ẩn danh'}</p>
+                                            <p className="mt-0.5 break-all text-xs text-muted-foreground">{account.email}</p>
                                         </div>
-                                        <div className="text-right">
-                                            <p>Thời điểm xóa</p>
-                                            <p className="mt-0.5 font-medium text-foreground/80">
-                                                {new Date(account.deletedAt).toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
-                                            </p>
+                                        <div className="mt-3 flex flex-wrap gap-1.5">
+                                            <span className="inline-flex rounded-[8px] bg-neutral-100 px-2 py-1 text-[11px] font-medium text-muted-foreground dark:bg-neutral-800/50">
+                                                {account.deletionTrigger === 'verify'
+                                                    ? 'Xác thực'
+                                                    : account.deletionTrigger === 'system'
+                                                        ? 'Hệ thống'
+                                                        : 'Đăng nhập'}
+                                            </span>
+                                            <span className="inline-flex rounded-[8px] border border-amber-300/60 bg-amber-100/70 px-2 py-1 text-[11px] font-medium text-amber-700 dark:border-amber-700/60 dark:bg-amber-900/30 dark:text-amber-300">
+                                                Chưa xác thực quá hạn 24h
+                                            </span>
                                         </div>
-                                    </div>
-                                </article>
-                            ))
-                        )}
-                    </div>
-
-                    {/* Desktop view */}
-                    <div className="hidden md:block overflow-x-auto">
-                        <table className="w-full text-center">
-                            <thead>
-                                <tr className="text-xs font-medium text-muted-foreground border-b border-border bg-secondary/20">
-                                    <th className="px-5 py-4 text-center border-r border-border/60 last:border-r-0">Tài khoản</th>
-                                    <th className="px-5 py-4 text-center border-r border-border/60 last:border-r-0">Email</th>
-                                    <th className="px-5 py-4 text-center border-r border-border/60 last:border-r-0">Nguồn xóa</th>
-                                    <th className="px-5 py-4 text-center border-r border-border/60 last:border-r-0">Lý do</th>
-                                    <th className="px-5 py-4 text-center border-r border-border/60 last:border-r-0">Hạn xác thực</th>
-                                    <th className="px-5 py-4 text-center border-r border-border/60 last:border-r-0">Thời điểm xóa</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-border">
-                                {isDeletedAccountsLoading ? (
-                                    <tr>
-                                        <td colSpan={6} className="px-5 py-12 text-center text-foreground/80">
-                                            <Loader2 className="w-8 h-8 animate-spin mx-auto mb-3 text-primary" />
-                                            <p className="text-sm">Đang tải...</p>
-                                        </td>
+                                        <div className="mt-3 grid grid-cols-2 gap-2 text-[11px] text-muted-foreground">
+                                            <div>
+                                                <p>Hạn xác thực</p>
+                                                <p className="mt-0.5 font-medium text-foreground/80">
+                                                    {formatDateTime(account.verificationExpiresAt)}
+                                                </p>
+                                            </div>
+                                            <div className="text-right">
+                                                <p>Thời điểm xóa</p>
+                                                <p className="mt-0.5 font-medium text-foreground/80">
+                                                    {formatDateTime(account.deletedAt)}
+                                                </p>
+                                            </div>
+                                        </div>
+                                    </article>
+                                ))
+                            )}
+                        </div>
+                    ) : (
+                        /* Desktop view */
+                        <div className="overflow-x-auto">
+                            <table className="w-full text-center">
+                                <thead>
+                                    <tr className="text-xs font-medium text-muted-foreground border-b border-border bg-secondary/20">
+                                        <th className="px-5 py-4 text-center border-r border-border/60 last:border-r-0">Tài khoản</th>
+                                        <th className="px-5 py-4 text-center border-r border-border/60 last:border-r-0">Email</th>
+                                        <th className="px-5 py-4 text-center border-r border-border/60 last:border-r-0">Nguồn xóa</th>
+                                        <th className="px-5 py-4 text-center border-r border-border/60 last:border-r-0">Lý do</th>
+                                        <th className="px-5 py-4 text-center border-r border-border/60 last:border-r-0">Hạn xác thực</th>
+                                        <th className="px-5 py-4 text-center border-r border-border/60 last:border-r-0">Thời điểm xóa</th>
                                     </tr>
-                                ) : filteredDeletedAccounts.length === 0 ? (
-                                    <tr>
-                                        <td colSpan={6} className="px-5 py-12 text-center text-foreground/80">
-                                            <Users className="w-10 h-10 mx-auto mb-3 text-foreground/55" />
-                                            <p className="text-sm">{searchQuery ? 'Không tìm thấy' : 'Chưa có tài khoản bị xóa tự động'}</p>
-                                        </td>
-                                    </tr>
-                                ) : (
-                                    paginatedDeletedAccounts.map((account) => (
-                                        <tr key={account._id} className="group hover:bg-secondary/70 dark:hover:bg-primary/10 transition-colors">
-                                            <td className="px-5 py-4 text-sm font-medium text-foreground border-r border-border/40 last:border-r-0">
-                                                {account.name || 'Ẩn danh'}
-                                            </td>
-                                            <td className="px-5 py-4 text-sm text-foreground/90 border-r border-border/40 last:border-r-0">
-                                                {account.email}
-                                            </td>
-                                            <td className="px-5 py-4 text-center border-r border-border/40 last:border-r-0">
-                                                <span className="inline-flex px-2.5 py-1 rounded-[8px] text-xs font-medium bg-neutral-100 dark:bg-neutral-800/50 text-muted-foreground">
-                                                    {account.deletionTrigger === 'verify'
-                                                        ? 'Xác thực'
-                                                        : account.deletionTrigger === 'system'
-                                                            ? 'Hệ thống'
-                                                            : 'Đăng nhập'}
-                                                </span>
-                                            </td>
-                                            <td className="px-5 py-4 text-center border-r border-border/40 last:border-r-0">
-                                                <span className="inline-flex px-2.5 py-1 rounded-[8px] text-xs font-medium border border-amber-300/60 dark:border-amber-700/60 bg-amber-100/70 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300">
-                                                    Chưa xác thực quá hạn 24h
-                                                </span>
-                                            </td>
-                                            <td className="px-5 py-4 text-sm text-muted-foreground text-center whitespace-nowrap border-r border-border/40 last:border-r-0">
-                                                {account.verificationExpiresAt
-                                                    ? new Date(account.verificationExpiresAt).toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
-                                                    : '--'}
-                                            </td>
-                                            <td className="px-5 py-4 text-sm text-muted-foreground text-center whitespace-nowrap border-r border-border/40 last:border-r-0">
-                                                {new Date(account.deletedAt).toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                                </thead>
+                                <tbody className="divide-y divide-border">
+                                    {isDeletedAccountsLoading ? (
+                                        <tr>
+                                            <td colSpan={6} className="px-5 py-12 text-center text-foreground/80">
+                                                <Loader2 className="w-8 h-8 animate-spin mx-auto mb-3 text-primary" />
+                                                <p className="text-sm">Đang tải...</p>
                                             </td>
                                         </tr>
-                                    ))
-                                )}
-                            </tbody>
-                        </table>
-                    </div>
+                                    ) : filteredDeletedAccounts.length === 0 ? (
+                                        <tr>
+                                            <td colSpan={6} className="px-5 py-12 text-center text-foreground/80">
+                                                <Users className="w-10 h-10 mx-auto mb-3 text-foreground/55" />
+                                                <p className="text-sm">{searchQuery ? 'Không tìm thấy' : 'Chưa có tài khoản bị xóa tự động'}</p>
+                                            </td>
+                                        </tr>
+                                    ) : (
+                                        paginatedDeletedAccounts.map((account) => (
+                                            <tr key={account._id} className="group hover:bg-secondary/70 dark:hover:bg-primary/10 transition-colors">
+                                                <td className="px-5 py-4 text-sm font-medium text-foreground border-r border-border/40 last:border-r-0">
+                                                    {account.name || 'Ẩn danh'}
+                                                </td>
+                                                <td className="px-5 py-4 text-sm text-foreground/90 border-r border-border/40 last:border-r-0">
+                                                    {account.email}
+                                                </td>
+                                                <td className="px-5 py-4 text-center border-r border-border/40 last:border-r-0">
+                                                    <span className="inline-flex px-2.5 py-1 rounded-[8px] text-xs font-medium bg-neutral-100 dark:bg-neutral-800/50 text-muted-foreground">
+                                                        {account.deletionTrigger === 'verify'
+                                                            ? 'Xác thực'
+                                                            : account.deletionTrigger === 'system'
+                                                                ? 'Hệ thống'
+                                                                : 'Đăng nhập'}
+                                                    </span>
+                                                </td>
+                                                <td className="px-5 py-4 text-center border-r border-border/40 last:border-r-0">
+                                                    <span className="inline-flex px-2.5 py-1 rounded-[8px] text-xs font-medium border border-amber-300/60 dark:border-amber-700/60 bg-amber-100/70 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300">
+                                                        Chưa xác thực quá hạn 24h
+                                                    </span>
+                                                </td>
+                                                <td className="px-5 py-4 text-sm text-muted-foreground text-center whitespace-nowrap border-r border-border/40 last:border-r-0">
+                                                    {formatDateTime(account.verificationExpiresAt)}
+                                                </td>
+                                                <td className="px-5 py-4 text-sm text-muted-foreground text-center whitespace-nowrap border-r border-border/40 last:border-r-0">
+                                                    {formatDateTime(account.deletedAt)}
+                                                </td>
+                                            </tr>
+                                        ))
+                                    )}
+                                </tbody>
+                            </table>
+                        </div>
+                    )}
 
                     {/* Deleted Accounts Pagination */}
                     {filteredDeletedAccounts.length > 0 && (
                         <div className="px-3 sm:px-5 py-3 border-t border-border/60 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                             <p className="text-xs text-muted-foreground">
-                                Trang {deletedAccountsPage}/{totalDeletedAccountsPages} • Hiển thị {paginatedDeletedAccounts.length}/{filteredDeletedAccounts.length} tài khoản
+                                Trang {activeDeletedPage}/{totalDeletedAccountsPages} • Hiển thị {paginatedDeletedAccounts.length}/{filteredDeletedAccounts.length} tài khoản
                             </p>
                         </div>
                     )}
                     {filteredDeletedAccounts.length > 0 && totalDeletedAccountsPages > 1 && (
                         <div className="px-3 sm:px-5 pb-4">
                             <Pagination
-                                page={deletedAccountsPage}
+                                page={activeDeletedPage}
                                 totalPages={totalDeletedAccountsPages}
                                 onPageChange={setDeletedAccountsPage}
                             />
@@ -646,6 +702,8 @@ export const UsersTab = memo(
             prev.deletedAccounts === next.deletedAccounts &&
             prev.isDeletedAccountsLoading === next.isDeletedAccountsLoading &&
             prev.searchQuery === next.searchQuery &&
+            prev.usersPage === next.usersPage &&
+            prev.deletedAccountsPage === next.deletedAccountsPage &&
             prev.onChangeRole === next.onChangeRole &&
             prev.onDeleteUser === next.onDeleteUser &&
             prev.onRefreshUsers === next.onRefreshUsers &&

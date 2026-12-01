@@ -142,7 +142,7 @@ export const UserRoleSelect = React.memo(function UserRoleSelect({
           side="bottom"
           sideOffset={6}
           alignItemWithTrigger={false}
-          className="rounded-[12px] border border-border/80 bg-popover/95 backdrop-blur-xl p-1.5 shadow-2xl z-50 w-[310px] sm:w-[330px] max-w-[calc(100vw-2rem)]"
+          className="rounded-[12px] border border-border/80 bg-popover p-1.5 shadow-2xl z-50 w-[310px] sm:w-[330px] max-w-[calc(100vw-2rem)]"
         >
           <div className="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground/70 border-b border-border/50 mb-1 flex items-center justify-between select-none">
             <span>Phân quyền vai trò</span>

@@ -97,32 +97,30 @@ type ScrollProgressProps = WithAsChild<
   }
 >;
 
-function ScrollProgress({
-  style,
-  mode = 'width',
-  asChild = false,
-  ...props
-}: ScrollProgressProps) {
-  const { scale, direction, global } = useScrollProgress();
-  const isTransformScale = mode === 'scaleX' || mode === 'scaleY';
-  
-  // Only subscribe to React state updates if using width/height mode
-  const widthOrHeightValue = useMotionValueState(scale);
-  const { children, ...motionProps } = props;
+type ScrollProgressBaseProps = Omit<ScrollProgressProps, 'mode'>;
 
+function renderScrollProgress({
+  style,
+  mode,
+  direction,
+  global,
+  value,
+  asChild = false,
+  children,
+  ...motionProps
+}: ScrollProgressBaseProps & {
+  mode: ScrollProgressMode;
+  direction: ScrollProgressDirection;
+  global: boolean;
+  value: MotionValue<number> | string;
+}) {
   const progressProps = {
     'data-slot': 'scroll-progress',
     'data-direction': direction,
     'data-mode': mode,
     'data-global': global,
     style: {
-      ...(isTransformScale
-        ? {
-            [mode]: scale,
-          }
-        : {
-            [mode]: widthOrHeightValue * 100 + '%',
-          }),
+      [mode]: value,
       ...style,
     },
     ...motionProps,
@@ -132,9 +130,44 @@ function ScrollProgress({
     return <Slot {...progressProps}>{children as React.ReactElement}</Slot>;
   }
 
-  return (
-    <motion.div {...progressProps}>{children}</motion.div>
-  );
+  return <motion.div {...progressProps}>{children}</motion.div>;
+}
+
+function ScrollProgressDimension({
+  mode,
+  ...props
+}: ScrollProgressBaseProps & { mode: 'width' | 'height' }) {
+  const { scale, direction, global } = useScrollProgress();
+  const widthOrHeightValue = useMotionValueState(scale);
+  return renderScrollProgress({
+    ...props,
+    mode,
+    direction,
+    global,
+    value: `${widthOrHeightValue * 100}%`,
+  });
+}
+
+function ScrollProgressTransform({
+  mode,
+  ...props
+}: ScrollProgressBaseProps & { mode: 'scaleX' | 'scaleY' }) {
+  const { scale, direction, global } = useScrollProgress();
+  return renderScrollProgress({
+    ...props,
+    mode,
+    direction,
+    global,
+    value: scale,
+  });
+}
+
+function ScrollProgress({ mode = 'width', ...props }: ScrollProgressProps) {
+  if (mode === 'width' || mode === 'height') {
+    return <ScrollProgressDimension mode={mode} {...(props as ScrollProgressBaseProps)} />;
+  }
+
+  return <ScrollProgressTransform mode={mode} {...(props as ScrollProgressBaseProps)} />;
 }
 
 type ScrollProgressContainerProps = WithAsChild<HTMLMotionProps<'div'>>;

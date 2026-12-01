@@ -4,6 +4,7 @@ import { useMemo, memo } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Tag, Pencil, Trash2, Loader2, Plus } from 'lucide-react';
+import { useIsDesktop } from '@/hooks/use-media-query';
 
 interface TagsTabProps {
     isActive: boolean;
@@ -37,7 +38,8 @@ export const TagsTab = memo(
         onDeleteTag,
         searchQuery,
     }: TagsTabProps) {
-        const lowercaseSearch = useMemo(() => searchQuery.toLowerCase(), [searchQuery]);
+        const isDesktop = useIsDesktop();
+        const lowercaseSearch = useMemo(() => searchQuery.trim().toLowerCase(), [searchQuery]);
 
         const filteredTagNames = useMemo(
             () => availablePostTags.filter((tag) => tag.includes(lowercaseSearch)),
@@ -80,8 +82,9 @@ export const TagsTab = memo(
 
                 {/* Danh sách thẻ tag */}
                 <div className="min-h-[360px] lg:min-h-[680px]">
-                    {/* Mobile view */}
-                    <div className="md:hidden p-3 space-y-3">
+                    {!isDesktop ? (
+                        /* Mobile view */
+                        <div className="p-3 space-y-3">
                         {filteredTagNames.length === 0 ? (
                             <div className="flex flex-col items-center justify-center rounded-[8px] border border-border/60 bg-card/40 px-4 py-12 text-center text-foreground/80">
                                 <Tag className="w-10 h-10 mb-3 text-primary/80" />
@@ -154,10 +157,10 @@ export const TagsTab = memo(
                                 </article>
                             ))
                         )}
-                    </div>
-
-                    {/* Desktop table view */}
-                    <div className="hidden md:block overflow-x-auto">
+                        </div>
+                    ) : (
+                        /* Desktop table view */
+                        <div className="overflow-x-auto">
                         <table className="w-full text-center">
                             <thead>
                                 <tr className="text-xs font-medium text-muted-foreground border-b border-border">
@@ -244,7 +247,8 @@ export const TagsTab = memo(
                                 )}
                             </tbody>
                         </table>
-                    </div>
+                        </div>
+                    )}
                 </div>
             </div>
         );

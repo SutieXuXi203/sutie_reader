@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, DragEvent } from 'react';
+import { memo, useCallback, useEffect, useRef, useState, DragEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -103,9 +103,129 @@ interface ChapterEditState {
 
 
 const generateId = () => Math.random().toString(36).substring(2, 9);
-const EXPANDED_INITIAL_IMAGE_COUNT = 10;
-const EXPANDED_IMAGE_BATCH_SIZE = 18;
-const EXPANDED_IMAGE_BATCH_DELAY_MS = 28;
+const INITIAL_IMAGE_RENDER_COUNT = 12;
+const IMAGE_RENDER_BATCH_SIZE = 18;
+const IMAGE_RENDER_BATCH_DELAY_MS = 28;
+const EMPTY_CHAPTER: ChapterEditState = {
+  title: '',
+  chapterNumber: 1,
+  content: '',
+  images: [],
+};
+
+interface ChapterImageGridProps {
+  images: ChapterImage[];
+  visibleLimit: number;
+  expanded?: boolean;
+  isSubmitting: boolean;
+  draggedImageId: string | null;
+  dragOverImageId: string | null;
+  dragOverPosition: 'before' | 'after' | null;
+  onDragStart: (e: DragEvent<HTMLDivElement>, id: string) => void;
+  onDragOver: (e: DragEvent<HTMLDivElement>, id: string) => void;
+  onDragLeave: (e: DragEvent<HTMLDivElement>, id: string) => void;
+  onDrop: (e: DragEvent<HTMLDivElement>, id: string) => void;
+  onDragEnd: () => void;
+  onRemoveImage: (id: string) => void;
+}
+
+const ChapterImageGrid = memo(function ChapterImageGrid({
+  images,
+  visibleLimit,
+  expanded = false,
+  isSubmitting,
+  draggedImageId,
+  dragOverImageId,
+  dragOverPosition,
+  onDragStart,
+  onDragOver,
+  onDragLeave,
+  onDrop,
+  onDragEnd,
+  onRemoveImage,
+}: ChapterImageGridProps) {
+  const effectiveLimit = visibleLimit > 0 ? visibleLimit : Math.min(INITIAL_IMAGE_RENDER_COUNT, images.length);
+  const visibleImages = images.slice(0, effectiveLimit);
+
+  return (
+    <div
+      className={cn(
+        "grid gap-3",
+        expanded ? "grid-cols-2 min-[520px]:grid-cols-3 md:grid-cols-4 lg:grid-cols-5" : "grid-cols-2 min-[420px]:grid-cols-3 md:grid-cols-4"
+      )}
+    >
+      {visibleImages.map((img, idx) => (
+        <div
+          key={img.id}
+          draggable={!isSubmitting}
+          onDragStart={(e) => onDragStart(e, img.id)}
+          onDragOver={(e) => onDragOver(e, img.id)}
+          onDragLeave={(e) => onDragLeave(e, img.id)}
+          onDrop={(e) => onDrop(e, img.id)}
+          onDragEnd={onDragEnd}
+          style={{
+            contentVisibility: 'auto',
+            containIntrinsicSize: expanded ? '160px 240px' : '120px 180px',
+          }}
+          className={cn(
+            "relative aspect-[2/3] cursor-move contain-layout contain-paint",
+            !expanded && "group"
+          )}
+        >
+          <div
+            className={cn(
+              "w-full h-full overflow-hidden rounded-[10px] border bg-slate-100 shadow-sm dark:bg-slate-800 relative",
+              !expanded && "transition-shadow group-hover:shadow-md",
+              draggedImageId === img.id ? "opacity-60 scale-[0.98] border-primary" : "border-border/40",
+              img.isNew && "ring-2 ring-primary/50"
+            )}
+          >
+            <span className="absolute top-1.5 left-1.5 bg-black/75 text-white text-[11px] font-bold px-1.5 py-0.5 rounded-md z-10 border border-white/20 select-none shadow">
+              #{idx + 1}
+            </span>
+            {img.isNew && (
+              <span className="absolute bottom-1.5 left-1.5 bg-blue-500/90 text-white text-[9px] font-bold px-1.5 py-0.5 rounded-md z-10 select-none">
+                MỚI
+              </span>
+            )}
+            <Image
+              src={img.isNew ? img.url : getOptimizedImageUrl(img.url)}
+              alt={`Ảnh ${idx + 1}`}
+              fill
+              sizes={expanded ? "(max-width: 420px) 45vw, (max-width: 768px) 28vw, 220px" : "(max-width: 420px) 45vw, (max-width: 768px) 28vw, 160px"}
+              loading="lazy"
+              decoding="async"
+              unoptimized
+              draggable={false}
+              className={cn(
+                "object-cover",
+                !expanded && "transition-transform duration-150 group-hover:scale-[1.02]"
+              )}
+            />
+            <button
+              type="button"
+              onClick={() => onRemoveImage(img.id)}
+              title="Xóa ảnh"
+              aria-label="Xóa ảnh"
+              className="absolute top-1.5 right-1.5 z-10 flex items-center justify-center rounded-full border border-white/40 bg-rose-600 p-1.5 text-white shadow-md transition-colors hover:bg-rose-700 active:scale-95"
+            >
+              <X className="h-3.5 w-3.5 stroke-[2.5]" />
+            </button>
+          </div>
+          {dragOverImageId === img.id && dragOverPosition && (
+            <div
+              className={cn(
+                "absolute top-0 bottom-0 w-[4px] bg-primary z-30 pointer-events-none transition-all duration-75",
+                dragOverPosition === 'before' ? "-left-[9px] rounded-full" : "-right-[9px] rounded-full"
+              )}
+              style={{ boxShadow: '0 0 10px hsl(var(--primary))' }}
+            />
+          )}
+        </div>
+      ))}
+    </div>
+  );
+});
 
 const revokeImagePreview = (image: ChapterImage) => {
   if (image.isNew && image.url.startsWith('blob:') && typeof URL !== 'undefined') {
@@ -144,7 +264,7 @@ export function EditPostForm({ post, open, onOpenChange, onPostUpdated, availabl
   const [dragOverImageId, setDragOverImageId] = useState<string | null>(null);
   const [dragOverPosition, setDragOverPosition] = useState<'before' | 'after' | null>(null);
   const [isExpanded, setIsExpanded] = useState(false);
-  const [expandedImageLimit, setExpandedImageLimit] = useState(0);
+  const [visibleImageLimit, setVisibleImageLimit] = useState(0);
   const [uploadMode, setUploadMode] = useState<'images' | 'zip'>('images');
   const [isExtractingZip, setIsExtractingZip] = useState(false);
   const [zipProgress, setZipProgress] = useState<ZipExtractProgress | null>(null);
@@ -170,7 +290,7 @@ export function EditPostForm({ post, open, onOpenChange, onPostUpdated, availabl
   if (prevOpenPost.open !== open || (open && prevOpenPost.post !== post)) {
     setPrevOpenPost({ open, post });
     setIsExpanded(false);
-    setExpandedImageLimit(0);
+    setVisibleImageLimit(0);
     if (open) {
       setTitle(post.title);
       setTags(post.tags || []);
@@ -259,36 +379,33 @@ export function EditPostForm({ post, open, onOpenChange, onPostUpdated, availabl
     chaptersRef.current.forEach((chapter) => chapter.images.forEach(revokeImagePreview));
   }, []);
 
-  const activeChapter = chapters[selectedChapterIndex] || {
-    title: '',
-    chapterNumber: 1,
-    content: '',
-    images: [],
-  };
+  const activeChapter = chapters[selectedChapterIndex] || EMPTY_CHAPTER;
 
-  const updateActiveChapter = (updater: (prev: ChapterEditState) => ChapterEditState) => {
+  const updateActiveChapter = useCallback((updater: (prev: ChapterEditState) => ChapterEditState) => {
     setChapters((prev) =>
       prev.map((ch, idx) => (idx === selectedChapterIndex ? updater(ch) : ch))
     );
-  };
+  }, [selectedChapterIndex]);
 
   const totalActiveImages = activeChapter.images.length;
-  const [prevExpandSync, setPrevExpandSync] = useState({ isExpanded, totalActiveImages });
+  const [prevBatchSync, setPrevBatchSync] = useState({ open, isExpanded, selectedChapterIndex, totalActiveImages });
   if (
-    prevExpandSync.isExpanded !== isExpanded ||
-    prevExpandSync.totalActiveImages !== totalActiveImages
+    prevBatchSync.open !== open ||
+    prevBatchSync.isExpanded !== isExpanded ||
+    prevBatchSync.selectedChapterIndex !== selectedChapterIndex ||
+    prevBatchSync.totalActiveImages !== totalActiveImages
   ) {
-    setPrevExpandSync({ isExpanded, totalActiveImages });
-    setExpandedImageLimit(
-      isExpanded ? Math.min(EXPANDED_INITIAL_IMAGE_COUNT, totalActiveImages) : 0
+    setPrevBatchSync({ open, isExpanded, selectedChapterIndex, totalActiveImages });
+    setVisibleImageLimit(
+      open ? Math.min(INITIAL_IMAGE_RENDER_COUNT, totalActiveImages) : 0
     );
   }
 
   useEffect(() => {
-    if (!isExpanded) return;
+    if (!open) return;
 
     const totalImages = activeChapter.images.length;
-    const initialLimit = Math.min(EXPANDED_INITIAL_IMAGE_COUNT, totalImages);
+    const initialLimit = Math.min(INITIAL_IMAGE_RENDER_COUNT, totalImages);
     if (totalImages <= initialLimit) return;
 
     let nextLimit = initialLimit;
@@ -298,10 +415,10 @@ export function EditPostForm({ post, open, onOpenChange, onPostUpdated, availabl
     const queueNextBatch = () => {
       timeoutId = setTimeout(() => {
         if (cancelled) return;
-        nextLimit = Math.min(nextLimit + EXPANDED_IMAGE_BATCH_SIZE, totalImages);
-        setExpandedImageLimit(nextLimit);
+        nextLimit = Math.min(nextLimit + IMAGE_RENDER_BATCH_SIZE, totalImages);
+        setVisibleImageLimit(nextLimit);
         if (nextLimit < totalImages) queueNextBatch();
-      }, EXPANDED_IMAGE_BATCH_DELAY_MS);
+      }, IMAGE_RENDER_BATCH_DELAY_MS);
     };
 
     queueNextBatch();
@@ -310,7 +427,7 @@ export function EditPostForm({ post, open, onOpenChange, onPostUpdated, availabl
       cancelled = true;
       if (timeoutId) clearTimeout(timeoutId);
     };
-  }, [activeChapter.images.length, isExpanded]);
+  }, [open, activeChapter.images.length, isExpanded, selectedChapterIndex]);
 
   const processZipFile = async (file: File) => {
     setIsExtractingZip(true);
@@ -443,15 +560,16 @@ export function EditPostForm({ post, open, onOpenChange, onPostUpdated, availabl
     }
   };
 
-  const removeImage = (idToRemove: string) => {
-    const removedImage = activeChapter.images.find((img) => img.id === idToRemove);
-    if (removedImage) revokeImagePreview(removedImage);
-
-    updateActiveChapter((ch) => ({
-      ...ch,
-      images: ch.images.filter((img) => img.id !== idToRemove),
-    }));
-  };
+  const removeImage = useCallback((idToRemove: string) => {
+    updateActiveChapter((ch) => {
+      const removedImage = ch.images.find((img) => img.id === idToRemove);
+      if (removedImage) revokeImagePreview(removedImage);
+      return {
+        ...ch,
+        images: ch.images.filter((img) => img.id !== idToRemove),
+      };
+    });
+  }, [updateActiveChapter]);
 
   const clearActiveChapterImages = () => {
     updateActiveChapter((ch) => {
@@ -461,12 +579,12 @@ export function EditPostForm({ post, open, onOpenChange, onPostUpdated, availabl
     setIsExpanded(false);
   };
 
-  const handleDragStart = (e: DragEvent<HTMLDivElement>, id: string) => {
+  const handleDragStart = useCallback((e: DragEvent<HTMLDivElement>, id: string) => {
     e.dataTransfer.effectAllowed = 'move';
     setDraggedImageId(id);
-  };
+  }, []);
 
-  const handleDragOver = (e: DragEvent<HTMLDivElement>, targetId: string) => {
+  const handleDragOver = useCallback((e: DragEvent<HTMLDivElement>, targetId: string) => {
     e.preventDefault();
     if (!draggedImageId || draggedImageId === targetId) {
       setDragOverImageId(null);
@@ -482,9 +600,9 @@ export function EditPostForm({ post, open, onOpenChange, onPostUpdated, availabl
     setDragOverImageId(targetId);
     setDragOverPosition(position);
     e.dataTransfer.dropEffect = 'move';
-  };
+  }, [draggedImageId]);
 
-  const handleDragLeave = (e: DragEvent<HTMLDivElement>, targetId: string) => {
+  const handleDragLeave = useCallback((_e: DragEvent<HTMLDivElement>, targetId: string) => {
     setDragOverImageId((current) => {
       if (current === targetId) {
         setDragOverPosition(null);
@@ -492,9 +610,9 @@ export function EditPostForm({ post, open, onOpenChange, onPostUpdated, availabl
       }
       return current;
     });
-  };
+  }, []);
 
-  const handleDrop = (e: DragEvent<HTMLDivElement>, targetId: string) => {
+  const handleDrop = useCallback((e: DragEvent<HTMLDivElement>, targetId: string) => {
     e.preventDefault();
     if (!draggedImageId) return;
 
@@ -505,7 +623,7 @@ export function EditPostForm({ post, open, onOpenChange, onPostUpdated, availabl
         if (draggedIdx === -1) return ch;
 
         const [draggedItem] = newImages.splice(draggedIdx, 1);
-        
+
         let targetIdx = newImages.findIndex((img) => img.id === targetId);
         if (targetIdx === -1) return ch;
 
@@ -521,13 +639,13 @@ export function EditPostForm({ post, open, onOpenChange, onPostUpdated, availabl
     setDraggedImageId(null);
     setDragOverImageId(null);
     setDragOverPosition(null);
-  };
+  }, [draggedImageId, dragOverPosition, updateActiveChapter]);
 
-  const handleDragEnd = () => {
+  const handleDragEnd = useCallback(() => {
     setDraggedImageId(null);
     setDragOverImageId(null);
     setDragOverPosition(null);
-  };
+  }, []);
 
   const handleAddChapter = () => {
     const nextNum = chapters.length + 1;
@@ -795,101 +913,32 @@ export function EditPostForm({ post, open, onOpenChange, onPostUpdated, availabl
     </div>
   );
 
-  const renderImageGrid = (expanded = false) => {
-    const visibleImages = expanded
-      ? activeChapter.images.slice(
-        0,
-        expandedImageLimit || Math.min(EXPANDED_INITIAL_IMAGE_COUNT, activeChapter.images.length)
-      )
-      : activeChapter.images;
-
-    return (
-      <div className={cn(
-        "grid gap-3",
-        expanded ? "grid-cols-2 min-[520px]:grid-cols-3 md:grid-cols-4 lg:grid-cols-5" : "grid-cols-2 min-[420px]:grid-cols-3 md:grid-cols-4"
-      )}>
-        {visibleImages.map((img, idx) => (
-        <div
-          key={img.id}
-          draggable={!isSubmitting}
-          onDragStart={(e) => handleDragStart(e, img.id)}
-          onDragOver={(e) => handleDragOver(e, img.id)}
-          onDragLeave={(e) => handleDragLeave(e, img.id)}
-          onDrop={(e) => handleDrop(e, img.id)}
-          onDragEnd={handleDragEnd}
-          style={expanded ? { contentVisibility: 'auto', containIntrinsicSize: '160px 240px' } : undefined}
-          className={cn(
-            "relative aspect-[2/3] cursor-move",
-            expanded ? "contain-layout contain-paint" : "group"
-          )}
-        >
-          <div className={cn(
-            "w-full h-full overflow-hidden rounded-[10px] border bg-slate-100 shadow-sm dark:bg-slate-800 relative",
-            expanded ? "" : "transition-shadow group-hover:shadow-md",
-            draggedImageId === img.id ? "opacity-60 scale-[0.98] border-primary" : "border-border/40",
-            img.isNew && "ring-2 ring-primary/50"
-          )}>
-            <span className="absolute top-1.5 left-1.5 bg-black/75 text-white text-[11px] font-bold px-1.5 py-0.5 rounded-md z-10 border border-white/20 select-none shadow">
-              #{idx + 1}
-            </span>
-            {img.isNew && (
-              <span className="absolute bottom-1.5 left-1.5 bg-blue-500/90 text-white text-[9px] font-bold px-1.5 py-0.5 rounded-md z-10 select-none">
-                MỚI
-              </span>
-            )}
-            {expanded ? (
-              <Image
-                src={img.isNew ? img.url : getOptimizedImageUrl(img.url)}
-                alt={`Ảnh ${idx + 1}`}
-                fill
-                sizes="(max-width: 420px) 45vw, (max-width: 768px) 28vw, 220px"
-                unoptimized
-                draggable={false}
-                className="object-cover"
-              />
-            ) : (
-              <Image
-                src={img.isNew ? img.url : getOptimizedImageUrl(img.url)}
-                alt={`Ảnh ${idx + 1}`}
-                fill
-                sizes="(max-width: 420px) 45vw, (max-width: 768px) 28vw, 160px"
-                className="object-cover transition-transform duration-150 group-hover:scale-[1.02]"
-                unoptimized={!img.isNew}
-              />
-            )}
-            <button
-              type="button"
-              onClick={() => removeImage(img.id)}
-              title="Xóa ảnh"
-              aria-label="Xóa ảnh"
-              className="absolute top-1.5 right-1.5 z-10 flex items-center justify-center rounded-full border border-white/40 bg-rose-600 p-1.5 text-white shadow-md transition-colors hover:bg-rose-700 active:scale-95"
-            >
-              <X className="h-3.5 w-3.5 stroke-[2.5]" />
-            </button>
-          </div>
-          {dragOverImageId === img.id && dragOverPosition && (
-            <div
-              className={cn(
-                "absolute top-0 bottom-0 w-[4px] bg-primary z-30 pointer-events-none transition-all duration-75",
-                dragOverPosition === 'before' ? "-left-[9px] rounded-full" : "-right-[9px] rounded-full"
-              )}
-              style={{ boxShadow: '0 0 10px hsl(var(--primary))' }}
-            />
-          )}
-        </div>
-        ))}
-      </div>
-    );
-  };
+  const renderImageGrid = (expanded = false) => (
+    <ChapterImageGrid
+      images={activeChapter.images}
+      visibleLimit={visibleImageLimit}
+      expanded={expanded}
+      isSubmitting={isSubmitting}
+      draggedImageId={draggedImageId}
+      dragOverImageId={dragOverImageId}
+      dragOverPosition={dragOverPosition}
+      onDragStart={handleDragStart}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+      onDragEnd={handleDragEnd}
+      onRemoveImage={removeImage}
+    />
+  );
 
   const openImagePopup = () => {
-    setExpandedImageLimit(Math.min(EXPANDED_INITIAL_IMAGE_COUNT, activeChapter.images.length));
+    setVisibleImageLimit(Math.min(INITIAL_IMAGE_RENDER_COUNT, activeChapter.images.length));
     setIsExpanded(true);
   };
 
   const closeImagePopup = () => {
     setIsExpanded(false);
-    setExpandedImageLimit(0);
+    setVisibleImageLimit(Math.min(INITIAL_IMAGE_RENDER_COUNT, activeChapter.images.length));
   };
 
   const handleDialogOpenChange = (nextOpen: boolean, eventDetails?: { reason?: string }) => {

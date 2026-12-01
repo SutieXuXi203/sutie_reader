@@ -290,13 +290,19 @@ export async function GET(
   const isRaw = request.nextUrl.searchParams.get('raw') === '1' && isAdmin;
   // Chế độ đọc truyện thông thường (xáo trộn trên server): đúng nhánh cuối của hàm này
   const isScrambledRead = !isRaw && !isPreScrambled && !isThumb;
+  const thumbCacheKey = `thumb:${id}`;
 
-  // Quyền truy cập đã được kiểm tra ở trên. Kết quả xáo trộn giống hệt nhau cho mọi người đọc nên dùng chung cache RAM:
-  // tránh giải mã + mã hóa lại ~1 giây CPU cho mỗi lần xem.
+  // Quyền truy cập đã được kiểm tra ở trên. Kết quả xáo trộn / thumbnail giống nhau cho mọi người dùng hợp lệ nên dùng chung cache RAM:
+  // tránh giải mã + nén lại ~1 giây CPU cho mỗi lần xem hoặc mở màn hình quản trị.
   if (isScrambledRead) {
     const cached = getCachedScrambled(id);
     if (cached) {
       return new NextResponse(new Uint8Array(cached), { status: 200, headers: privateImageHeaders() });
+    }
+  } else if (!isRaw && !isPreScrambled) {
+    const cachedThumb = getCachedScrambled(thumbCacheKey);
+    if (cachedThumb) {
+      return new NextResponse(new Uint8Array(cachedThumb), { status: 200, headers: privateImageHeaders() });
     }
   }
 
@@ -330,10 +336,9 @@ export async function GET(
       return new NextResponse(new Uint8Array(scrambledBuffer), { status: 200, headers: privateImageHeaders() });
     }
 
-    const { rawBuffer, upstreamType } = await fetchUpstreamBuffer(id, user.id);
-
     // Admin xem ảnh gốc / ảnh đã xáo trộn sẵn: chuyển tiếp nguyên trạng
     if (isRaw || isPreScrambled) {
+      const { rawBuffer, upstreamType } = await fetchUpstreamBuffer(id, user.id);
       const responseHeaders = new Headers();
       responseHeaders.set('Content-Type', upstreamType);
       responseHeaders.set('Cache-Control', 'private, no-store');
@@ -341,18 +346,21 @@ export async function GET(
       return new NextResponse(new Uint8Array(rawBuffer), { status: 200, headers: responseHeaders });
     }
 
-    // Thumbnail: WebP thu nhỏ (tối đa 480px), không xáo trộn. Đã qua kiểm quyền ở trên.
-    try {
-      const thumbBuffer = await sharp(rawBuffer)
-        .resize({ width: 480, withoutEnlargement: true })
-        .webp({ quality: 85 })
-        .toBuffer();
+    // Thumbnail: WebP thu nhỏ (tối đa 480px), không xáo trộn; cache & gộp request song song sau bước kiểm quyền.
+    const thumbBuffer = await getOrCreateScrambled(thumbCacheKey, async () => {
+      const { rawBuffer } = await fetchUpstreamBuffer(id, user.id);
+      try {
+        return await sharp(rawBuffer)
+          .resize({ width: 480, withoutEnlargement: true })
+          .webp({ quality: 85 })
+          .toBuffer();
+      } catch (thumbErr) {
+        console.error('Error generating thumbnail in image route:', thumbErr);
+        throw new ImageRouteError('Image unavailable', 500);
+      }
+    });
 
-      return new NextResponse(new Uint8Array(thumbBuffer), { status: 200, headers: privateImageHeaders() });
-    } catch (thumbErr) {
-      console.error('Error generating thumbnail in image route:', thumbErr);
-      return imageError('Image unavailable', 500);
-    }
+    return new NextResponse(new Uint8Array(thumbBuffer), { status: 200, headers: privateImageHeaders() });
   } catch (error) {
     if (error instanceof ImageRouteError) {
       if (error.originalError) {
