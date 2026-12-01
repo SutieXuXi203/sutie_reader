@@ -66,8 +66,11 @@ Trang chủ là trung tâm khám phá truyện với khả năng tương tác m�
    * **Thẻ Truyện (`PostCard.tsx`)**:
      * Tỉ lệ ảnh bìa chuẩn Manga/Webtoon: **`3:4`**.
      * Hiệu ứng vệt sáng kim loại (`GlareHover.tsx`): Khi rê chuột vào ảnh bìa, một vệt sáng ánh bạc lướt qua mượt mà.
-     * Huy hiệu số chương & phân quyền trên góc trên ảnh bìa (bố cục flex ngang không chồng lấp):
-       * Góc trái: số chương hiện có (VD: `10 chương`) hoặc phạm vi chương được chia sẻ riêng (`Chương 2, 4`).
+     * Huy hiệu trạng thái/số chương & phân quyền trên góc trên ảnh bìa (bố cục flex ngang không chồng lấp):
+       * Góc trái:
+         * Khi khách chỉ được cấp quyền theo chương (`isPartialAccess`): huy hiệu hổ phách hiển thị phạm vi chương (`Chương 2, 4`).
+         * Khi bộ truyện gắn tag `ongoing` / `complete` (không phân biệt hoa/thường): hiển thị huy hiệu trạng thái **`Đang dịch`** (nền xanh dương + icon `Clock`) hoặc **`Hoàn thành`** (nền xanh ngọc + icon `CheckCircle2`) cho cả truyện 1 chương lẫn nhiều chương; dòng thông tin bên dưới thẻ vẫn giữ số chương (`1 chương`, `10 chương`) và hàng tag bên dưới vẫn hiển thị `#ongoing` / `#complete`.
+         * Khi chưa gắn tag trạng thái (bình thường): không hiển thị badge ở góc trên bên trái ảnh bìa (dòng thông tin bên dưới vẫn hiển thị số chương như `1 chương`, `10 chương`).
        * Góc phải: huy hiệu `Công khai` (nền xanh ngọc + icon `Globe`, hiển thị cho mọi vai trò) và `Hạn chế` (nền tối chữ hổ phách + icon `Lock`, hiển thị cho Admin); tự động cập nhật tức thì khi đổi quyền trong `ShareDialog`.
      * Tiêu đề truyện: Tối đa 2 dòng, tự động cắt ngắn với dấu `...` nếu quá dài.
 

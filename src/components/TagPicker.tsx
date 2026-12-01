@@ -2,6 +2,7 @@
 import { useMemo, useState, useRef, useEffect, type KeyboardEventHandler } from 'react';
 import { X } from 'lucide-react';
 import { Input } from '@/components/ui/input';
+import { mergeStatusTags } from '@/lib/postStatus';
 interface TagPickerProps {
   selectedTags: string[];
   onChange: (tags: string[]) => void;
@@ -33,19 +34,20 @@ export function TagPicker({
       document.removeEventListener('mousedown', handleClickOutside);
     };
   }, []);
+  const allAvailableTags = useMemo(
+    () => mergeStatusTags(availableTags),
+    [availableTags]
+  );
   const selectedLookup = useMemo(
     () => new Set(selectedTags.map((tag) => normalizeTag(tag).toLowerCase())),
     [selectedTags]
   );
   const visibleSuggestions = useMemo(() => {
     const normalizedDraft = normalizeTag(draft).toLowerCase();
-    return availableTags
-      .map((tag) => normalizeTag(tag))
-      .filter((tag) => tag.length > 0)
-      .filter((tag, index, arr) => arr.findIndex((item) => item.toLowerCase() === tag.toLowerCase()) === index)
+    return allAvailableTags
       .filter((tag) => !selectedLookup.has(tag.toLowerCase()))
       .filter((tag) => (normalizedDraft ? tag.toLowerCase().includes(normalizedDraft) : true));
-  }, [availableTags, draft, selectedLookup]);
+  }, [allAvailableTags, draft, selectedLookup]);
   const addTag = (rawValue: string) => {
     const tag = normalizeTag(rawValue);
     if (!tag || disabled || selectedTags.length >= maxTags || tag.length > 30) return;
@@ -53,7 +55,7 @@ export function TagPicker({
       setDraft('');
       return;
     }
-    const isAvailable = availableTags.some(t => normalizeTag(t).toLowerCase() === tag.toLowerCase());
+    const isAvailable = allAvailableTags.some(t => normalizeTag(t).toLowerCase() === tag.toLowerCase());
     if (!isAvailable) return;
     onChange([...selectedTags, tag]);
     setDraft('');
@@ -65,7 +67,8 @@ export function TagPicker({
   const onKeyDown: KeyboardEventHandler<HTMLInputElement> = (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
-      const exactMatch = visibleSuggestions.find(t => t.toLowerCase() === draft.toLowerCase());
+      const normalizedDraft = normalizeTag(draft);
+      const exactMatch = visibleSuggestions.find(t => t.toLowerCase() === normalizedDraft);
       if (exactMatch) {
         addTag(exactMatch);
       } else if (visibleSuggestions.length > 0) {

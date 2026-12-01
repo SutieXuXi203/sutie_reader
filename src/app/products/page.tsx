@@ -36,11 +36,20 @@ interface Post {
     tags?: string[];
     content?: string;
     images: string[];
+    chapters?: Array<{
+        title?: string;
+        chapterNumber?: number;
+        translator?: string;
+    }>;
+    chapterCount?: number;
     author: string;
     translator?: string;
     accessType?: 'restricted' | 'public';
     createdAt: string;
     updatedAt: string;
+    accessibleChapterNumbers?: number[];
+    accessibleChapterLabel?: string;
+    isPartialAccess?: boolean;
 }
 
 export default function ProductsPage() {
@@ -180,6 +189,8 @@ export default function ProductsPage() {
                               author: updatedPost.author ?? p.author,
                               translator: updatedPost.translator ?? p.translator,
                               accessType: updatedPost.accessType ?? p.accessType,
+                              chapterCount: updatedPost.chapterCount ?? p.chapterCount,
+                              chapters: updatedPost.chapters ?? p.chapters,
                               updatedAt: updatedPost.updatedAt ?? p.updatedAt,
                           }
                         : p

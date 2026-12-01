@@ -1,6 +1,6 @@
 'use client';
 import { AnimatedTrash, AnimatedEdit, AnimatedUser, AnimatedLanguages, AnimatedShare, AnimateIcon } from '@/components/animate-ui/icons/AnimateIcon';
-import { CalendarDays, ShieldAlert, Eye, RefreshCw, BookOpen, Globe, Lock } from 'lucide-react';
+import { CalendarDays, ShieldAlert, Eye, RefreshCw, BookOpen, Globe, Lock, Clock, CheckCircle2 } from 'lucide-react';
 import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { HoverCard } from 'radix-ui';
 import Image from 'next/image';
@@ -11,10 +11,36 @@ import dynamic from 'next/dynamic';
 import { useAuth } from '@/providers/AuthContext';
 import { useThumbnailBlur } from '@/providers/ThumbnailBlurProvider';
 import { cn, getOptimizedImageUrl, extractDriveImageId } from '@/lib/utils';
+import { resolveThumbnailLeftBadge, type ThumbnailLeftBadge } from '@/lib/postStatus';
 import { notify } from '@/lib/notify';
 import { GlareHover } from '@/components/GlareHover';
 import { parseScrambleParams } from '@/lib/scramble';
 import type { UpdatedPostPayload } from '@/components/EditPostForm';
+
+const THUMBNAIL_BADGE_CONFIG: Record<
+  ThumbnailLeftBadge['kind'],
+  {
+    className: string;
+    Icon: React.ComponentType<{ className?: string }>;
+    iconClassName: (compact: boolean) => string;
+  }
+> = {
+  partial: {
+    className: 'px-2 bg-amber-500 text-amber-950 border border-amber-300/40 text-[10px] sm:text-[11px] font-bold',
+    Icon: BookOpen,
+    iconClassName: (compact) => cn('text-amber-950', compact ? 'w-3 h-3' : 'w-3.5 h-3.5'),
+  },
+  ongoing: {
+    className: 'px-1.5 bg-sky-600/95 text-white border border-sky-400/40 text-[9.5px] sm:text-[10px] font-semibold',
+    Icon: Clock,
+    iconClassName: (compact) => cn('text-white', compact ? 'w-2.5 h-2.5 sm:w-3 sm:h-3' : 'w-3 h-3'),
+  },
+  complete: {
+    className: 'px-1.5 bg-teal-600/95 text-white border border-teal-400/40 text-[9.5px] sm:text-[10px] font-semibold',
+    Icon: CheckCircle2,
+    iconClassName: (compact) => cn('text-white', compact ? 'w-2.5 h-2.5 sm:w-3 sm:h-3' : 'w-3 h-3'),
+  },
+};
 const ScrambledCanvas = dynamic(() => import('@/components/ScrambledCanvas').then(m => ({ default: m.ScrambledCanvas })), { ssr: false });
 const EditPostForm = dynamic(() => import('@/components/EditPostForm').then(m => ({ default: m.EditPostForm })), { ssr: false });
 const DeleteConfirmDialog = dynamic(() => import('@/components/DeleteConfirmDialog').then(m => ({ default: m.DeleteConfirmDialog })), { ssr: false });
@@ -264,6 +290,16 @@ export const PostCard = React.memo(function PostCard({ post, onDelete, onUpdate,
   );
   const desktopRemainingCount = desktopRemainingTags.length;
 
+  const thumbnailLeftBadge = useMemo(
+    () =>
+      resolveThumbnailLeftBadge({
+        tags: post.tags,
+        accessibleChapterLabel: post.accessibleChapterLabel,
+        isPartialAccess: post.isPartialAccess,
+      }),
+    [post.tags, post.accessibleChapterLabel, post.isPartialAccess]
+  );
+
   const targetChapter = post.accessibleChapterNumbers && post.accessibleChapterNumbers.length > 0
     ? post.accessibleChapterNumbers[0]
     : undefined;
@@ -377,30 +413,26 @@ export const PostCard = React.memo(function PostCard({ post, onDelete, onUpdate,
               </span>
             </div>
           )}
-          {/* Chapter & Access Badges on Thumbnail */}
+          {/* Chapter / Status & Access Badges on Thumbnail */}
           <div className="absolute top-2 inset-x-2 z-[6] flex items-start justify-between gap-1.5 pointer-events-none">
             <div className="min-w-0">
-              {post.accessibleChapterLabel ? (
-                <div
-                  className={cn(
-                    "inline-flex items-center gap-1 rounded-[6px] px-2 py-0.5 font-bold shadow-md select-none transition-transform max-w-full",
-                    post.isPartialAccess
-                      ? "bg-amber-500 text-amber-950 border border-amber-300/40 text-[10px] sm:text-[11px]"
-                      : "bg-black/80 text-white/95 border border-white/15 text-[9.5px] sm:text-[10px]"
-                  )}
-                  title={post.isPartialAccess ? `Bạn được cấp quyền: ${post.accessibleChapterLabel}` : `Bộ truyện: ${post.accessibleChapterLabel}`}
-                >
-                  <BookOpen className={cn("shrink-0", compact ? "w-3 h-3" : "w-3.5 h-3.5", post.isPartialAccess ? "text-amber-950" : "text-white/90")} />
-                  <span className="truncate">{post.accessibleChapterLabel}</span>
-                </div>
-              ) : post.chapterCount && post.chapterCount > 0 ? (
-                <div
-                  className="inline-flex items-center gap-1 rounded-[6px] px-2 py-0.5 bg-black/80 text-white/95 border border-white/15 text-[9.5px] sm:text-[10px] font-medium shadow-md select-none max-w-full"
-                >
-                  <BookOpen className={cn("shrink-0 text-white/90", compact ? "w-3 h-3" : "w-3.5 h-3.5")} />
-                  <span className="truncate">{post.chapterCount} chương</span>
-                </div>
-              ) : null}
+              {thumbnailLeftBadge && (() => {
+                const badgeConfig = THUMBNAIL_BADGE_CONFIG[thumbnailLeftBadge.kind];
+                const BadgeIcon = badgeConfig.Icon;
+
+                return (
+                  <div
+                    className={cn(
+                      "inline-flex items-center gap-1 rounded-[6px] py-0.5 shadow-md select-none transition-transform max-w-full",
+                      badgeConfig.className
+                    )}
+                    title={thumbnailLeftBadge.title}
+                  >
+                    <BadgeIcon className={cn("shrink-0", badgeConfig.iconClassName(compact))} />
+                    <span className="truncate">{thumbnailLeftBadge.label}</span>
+                  </div>
+                );
+              })()}
             </div>
 
             {localAccessType === 'public' ? (
