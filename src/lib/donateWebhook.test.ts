@@ -10,7 +10,6 @@ import {
   isDonationKeywordMatched,
 } from './donateWebhook';
 import { Donation } from '@/models/Donation';
-import { getDonateTelegramConfig } from './telegramLogger';
 
 const VALID_SECRET = 'sutie-macrodroid-secret-123456';
 
@@ -229,37 +228,5 @@ describe('donateWebhook — xác thực secret, phân tích BIDV OTT/SMS và đ�
     const sourcePath = Donation.schema.path('source') as { enumValues?: unknown[] };
     assert.equal(amountPath.options?.min, 1);
     assert.deepEqual(sourcePath.enumValues, ['macrodroid', 'tasker', 'sepay', 'webhook']);
-  });
-
-  it('ưu tiên MONEY_TLG_* cho thông báo nhận tiền donate và fallback về TELEGRAM_* khi trống', () => {
-    const prev = {
-      MONEY_TLG_BOT_TOKEN: process.env.MONEY_TLG_BOT_TOKEN,
-      MONEY_TLG_CHAT_ID: process.env.MONEY_TLG_CHAT_ID,
-      TELEGRAM_BOT_TOKEN: process.env.TELEGRAM_BOT_TOKEN,
-      TELEGRAM_CHAT_ID: process.env.TELEGRAM_CHAT_ID,
-    };
-
-    try {
-      process.env.TELEGRAM_BOT_TOKEN = 'main-bot-token';
-      process.env.TELEGRAM_CHAT_ID = 'main-chat-id';
-      delete process.env.MONEY_TLG_BOT_TOKEN;
-      delete process.env.MONEY_TLG_CHAT_ID;
-      assert.deepEqual(getDonateTelegramConfig(), {
-        token: 'main-bot-token',
-        chatId: 'main-chat-id',
-      });
-
-      process.env.MONEY_TLG_BOT_TOKEN = 'money-bot-token';
-      process.env.MONEY_TLG_CHAT_ID = 'money-chat-id';
-      assert.deepEqual(getDonateTelegramConfig(), {
-        token: 'money-bot-token',
-        chatId: 'money-chat-id',
-      });
-    } finally {
-      for (const [k, v] of Object.entries(prev)) {
-        if (v === undefined) delete process.env[k as keyof typeof prev];
-        else process.env[k as keyof typeof prev] = v;
-      }
-    }
   });
 });

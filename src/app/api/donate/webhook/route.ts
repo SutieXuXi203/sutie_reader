@@ -3,11 +3,7 @@ import { connectDB } from '@/lib/db';
 import { getClientIp } from '@/lib/clientIp';
 import { checkRateLimit } from '@/lib/memoryRateLimit';
 import { consumeAttempt, resetAttempts } from '@/lib/rateLimit';
-import {
-  getDonateTelegramConfig,
-  logApiError,
-  sendTelegramMessage,
-} from '@/lib/telegramLogger';
+import { logApiError, sendTelegramMessage } from '@/lib/telegramLogger';
 import {
   MIN_WEBHOOK_SECRET_LENGTH,
   formatDonateTelegramMessage,
@@ -99,20 +95,14 @@ export async function POST(request: NextRequest) {
     }
 
     const telegramText = formatDonateTelegramMessage(parsedNotification);
-    const donateTgConfig = getDonateTelegramConfig();
-    const tgResult = await sendTelegramMessage(telegramText, donateTgConfig);
+    const tgResult = await sendTelegramMessage(telegramText);
     if (tgResult.success) {
       await Donation.updateOne(
         { _id: createdDonation._id },
         { $set: { telegramSent: true } }
       ).catch(() => {});
     } else if (tgResult.error && tgResult.error !== 'Telegram credentials missing') {
-      void logApiError({
-        module: '[POST] /api/donate/webhook (Telegram)',
-        error: new Error(tgResult.error),
-        request,
-        statusCode: 500,
-      });
+      console.warn('[DONATE WEBHOOK] Không gửi được thông báo Telegram:', tgResult.error);
     }
 
     return NextResponse.json({
