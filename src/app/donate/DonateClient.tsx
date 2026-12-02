@@ -306,7 +306,7 @@ export function DonateClient({
       if (isCreatingInvoice) return;
 
       if (parsedAmount > 0 && parsedAmount < 1000) {
-        notify.warning('Số tiền tối thiểu là 1.000đ', 'Hoặc bạn có thể xoá số tiền để tự nhập khi quét QR.');
+        notify.warning('Số tiền tối thiểu là 1.000đ', 'Hoặc để trống để tự nhập khi chuyển khoản.');
         return;
       }
 
@@ -342,7 +342,7 @@ export function DonateClient({
         setLoadedQrUrl(null);
         setFailedQrUrl(null);
         setActiveInvoice(created);
-        notify.success(`Đã tạo hóa đơn ${created.code}`, 'Quét mã QR hoặc chọn app ngân hàng để chuyển khoản.');
+        notify.success(`Đã tạo hóa đơn ${created.code}`, 'Quét mã QR hoặc mở app ngân hàng để chuyển khoản.');
       } catch {
         notify.error('Lỗi kết nối khi tạo hóa đơn', 'Vui lòng thử lại sau.');
       } finally {
@@ -373,12 +373,13 @@ export function DonateClient({
             paidAt: data.paidAt ?? new Date().toISOString(),
           };
           setActiveInvoice(updated);
+          const receivedAmount = updated.paidAmount || updated.amount;
           notify.success(
-            `Đã nhận được ${formatVndNumber(updated.paidAmount || updated.amount) || ''}đ!`,
+            receivedAmount > 0 ? `Đã nhận ${formatVndNumber(receivedAmount)}đ!` : 'Đã nhận được tiền ủng hộ!',
             `Cảm ơn ${updated.donorName} đã ủng hộ Sutie Reader.`
           );
         } else if (manual) {
-          notify.info('Vẫn đang chờ tiền vào', 'Nếu bạn vừa chuyển xong, vui lòng đợi vài giây rồi kiểm tra lại.');
+          notify.info('Đang chờ xác nhận chuyển khoản', 'Nếu vừa chuyển xong, vui lòng đợi vài giây rồi thử lại.');
         }
       } catch {
         if (manual) notify.error('Không thể kiểm tra trạng thái lúc này');
@@ -468,7 +469,7 @@ export function DonateClient({
   const handleCopy = useCallback(async (key: string, label: string, value: string) => {
     const ok = await copyTextToClipboard(value);
     if (!ok) {
-      notify.error('Không thể sao chép tự động', 'Vui lòng chọn và sao chép thủ công.');
+      notify.error('Không thể sao chép', 'Vui lòng chọn và sao chép thủ công.');
       return;
     }
 
@@ -486,16 +487,16 @@ export function DonateClient({
       const amountLabel = activeInvoice.amount > 0 ? `${formatVndNumber(activeInvoice.amount)}đ · ` : '';
       notify.success(
         `Đang mở ${selectedBank.appName}`,
-        `${amountLabel}Nội dung "${activeInvoice.transferContent}"`
+        `${amountLabel}Nội dung: ${activeInvoice.transferContent}`
       );
       return;
     }
 
     notify.info(
-      `Đã sao chép STK ${bankInfo.accountNumber} (${bankInfo.bankName})`,
-      `Đang mở ${selectedBank.appName} — dán STK và nhập nội dung ${activeInvoice.transferContent}.`
+      `Đã sao chép STK ${bankInfo.accountNumber}`,
+      `Đang mở ${selectedBank.appName} · Nội dung: ${activeInvoice.transferContent}`
     );
-  }, [activeInvoice, bankInfo.accountNumber, bankInfo.bankName, selectedBank]);
+  }, [activeInvoice, bankInfo.accountNumber, selectedBank]);
 
   const handleDownloadQr = useCallback(async () => {
     if (!activeInvoice) return;
@@ -506,7 +507,7 @@ export function DonateClient({
       triggerFileDownload(bankInfo.qrImageSrc, filename);
       notify.success(
         'Đang tải ảnh QR',
-        'Bạn nhớ nhập nội dung chuyển khoản kèm mã hóa đơn nhé.'
+        `Nhớ nhập nội dung ${activeInvoice.transferContent} khi chuyển khoản.`
       );
       return;
     }
@@ -519,13 +520,13 @@ export function DonateClient({
       setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
       notify.success(
         'Đã tải ảnh QR (.png)',
-        `Đã gắn sẵn mã hóa đơn ${activeInvoice.code}${activeInvoice.amount > 0 ? ` · ${formatVndNumber(activeInvoice.amount)}đ` : ''}`
+        `Mã hóa đơn ${activeInvoice.code}${activeInvoice.amount > 0 ? ` · ${formatVndNumber(activeInvoice.amount)}đ` : ''}`
       );
     } catch {
       triggerFileDownload(bankInfo.qrImageSrc, `VietQR-${bankInfo.bankCode}-${bankInfo.accountNumber}.png`);
       notify.warning(
         'Đã tải ảnh QR dự phòng',
-        `Khi chuyển khoản bạn nhớ điền nội dung: ${activeInvoice.transferContent}`
+        `Vui lòng nhập nội dung: ${activeInvoice.transferContent}`
       );
     } finally {
       setIsDownloadingQr(false);
@@ -543,17 +544,20 @@ export function DonateClient({
         {
           key: 'accountNumber',
           label: 'Số tài khoản',
+          copyLabel: 'số tài khoản',
           value: bankInfo.accountNumber,
           highlight: true,
         },
         {
           key: 'accountName',
           label: 'Chủ tài khoản',
+          copyLabel: 'tên chủ tài khoản',
           value: bankInfo.accountName,
         },
         {
           key: 'transferNote',
           label: 'Nội dung (giữ nguyên mã)',
+          copyLabel: 'nội dung chuyển khoản',
           value: activeInvoice.transferContent,
           highlight: true,
         },
@@ -1094,9 +1098,9 @@ export function DonateClient({
                                 type="button"
                                 variant={isCopied ? 'default' : 'ghost'}
                                 size="icon-sm"
-                                onClick={() => handleCopy(field.key, field.label, field.value)}
-                                aria-label={`Sao chép ${field.label}`}
-                                title={`Sao chép ${field.label}`}
+                                onClick={() => handleCopy(field.key, field.copyLabel, field.value)}
+                                aria-label={`Sao chép ${field.copyLabel}`}
+                                title={`Sao chép ${field.copyLabel}`}
                                 className="shrink-0 rounded-[6px]"
                               >
                                 {isCopied ? (
