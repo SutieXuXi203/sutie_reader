@@ -75,8 +75,9 @@ const DonationSchema = new Schema<IDonation>(
     },
     source: {
       type: String,
+      // Chỉ SePay ghi mới; giữ giá trị cũ để bản ghi lịch sử vẫn hợp lệ (không cần migration)
       enum: ['macrodroid', 'tasker', 'sepay', 'webhook'],
-      default: 'macrodroid',
+      default: 'sepay',
     },
     transactionTimeText: {
       type: String,

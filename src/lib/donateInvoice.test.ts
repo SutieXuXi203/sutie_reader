@@ -8,7 +8,7 @@ import {
   generateInvoiceToken,
   hashInvoiceToken,
 } from './donateInvoice';
-import { DonationInvoice } from '@/models/DonationInvoice';
+import { DONATION_INVOICE_TTL_MS, DonationInvoice } from '@/models/DonationInvoice';
 
 describe('donateInvoice — mã hóa đơn, schema và tách mã từ nội dung ngân hàng', () => {
   it('sinh mã hóa đơn STxxxxxx đúng định dạng 8 ký tự và không chứa ký tự dễ nhầm', () => {
@@ -63,5 +63,17 @@ describe('donateInvoice — mã hóa đơn, schema và tách mã từ nội dung
     };
     assert.deepEqual(statusPath.enumValues, ['pending', 'paid']);
     assert.equal(statusPath.defaultValue, 'pending');
+  });
+
+  it('hóa đơn có TTL index trên expiresAt (tự xóa sau 72 giờ, không có giá trị mặc định)', () => {
+    assert.equal(DONATION_INVOICE_TTL_MS, 72 * 60 * 60 * 1000);
+    const ttl = DonationInvoice.schema
+      .indexes()
+      .find(([fields]) => Object.keys(fields).length === 1 && fields.expiresAt === 1);
+    assert.ok(ttl, 'thiếu index expiresAt');
+    assert.equal(ttl![1].expireAfterSeconds, 0);
+    // Không có default: hóa đơn cũ / đã paid không có expiresAt sẽ không bị xóa
+    const path = DonationInvoice.schema.path('expiresAt') as { defaultValue?: unknown };
+    assert.equal(path.defaultValue, undefined);
   });
 });

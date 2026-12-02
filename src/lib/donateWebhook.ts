@@ -1,30 +1,24 @@
 import crypto from 'node:crypto';
-import { safeEqual } from './password';
 import { getVietnamTimeString } from './telegramLogger';
 import { normalizeSearchText } from './utils';
 import { extractInvoiceCode } from './donateInvoice';
 
-export type DonationWebhookSource = 'macrodroid' | 'tasker' | 'sepay' | 'webhook';
-
-export interface DonateWebhookPayloadInput {
+/**
+ * Payload JSON chuẩn của SePay Webhook (https://docs.sepay.vn/tich-hop-webhooks.html).
+ * Mọi trường đều `unknown` vì đến từ bên ngoài và phải được kiểm tra lại.
+ */
+export interface SepayWebhookPayload {
   id?: unknown;
-  title?: unknown;
-  text?: unknown;
-  message?: unknown;
-  content?: unknown;
-  description?: unknown;
-  code?: unknown;
-  amount?: unknown;
-  transferAmount?: unknown;
+  gateway?: unknown;
+  transactionDate?: unknown;
   accountNumber?: unknown;
   subAccount?: unknown;
-  transactionId?: unknown;
-  referenceCode?: unknown;
-  gateway?: unknown;
-  source?: unknown;
+  code?: unknown;
+  content?: unknown;
   transferType?: unknown;
-  transactionDate?: unknown;
-  receivedAt?: unknown;
+  transferAmount?: unknown;
+  referenceCode?: unknown;
+  description?: unknown;
 }
 
 export type ParsedDonateNotification =
@@ -37,17 +31,17 @@ export type ParsedDonateNotification =
       matchedKeyword: boolean;
       gateway: string;
       accountNumber: string;
-      source: DonationWebhookSource;
+      source: 'sepay';
       transactionTimeText: string;
       dedupeHash: string;
     }
   | {
       kind: 'ignored';
-      reason: 'outgoing' | 'unrecognized_format' | 'invalid_amount';
+      reason: 'outgoing' | 'unrecognized_format' | 'invalid_amount' | 'missing_transaction_id';
     };
 
 export const MIN_WEBHOOK_SECRET_LENGTH = 16;
-const MAX_NOTIFICATION_TEXT_LENGTH = 1500;
+const MAX_NOTIFICATION_AMOUNT = 1_000_000_000_000;
 const DONATE_KEYWORDS = ['ung ho', 'donate', 'sutie', 'lubu'];
 
 function cleanText(value: unknown, maxLength: number): string {
@@ -59,38 +53,62 @@ function cleanText(value: unknown, maxLength: number): string {
     .slice(0, maxLength);
 }
 
+/** Cửa sổ thời gian chấp nhận chữ ký (theo khuyến nghị SePay: lệch quá 5 phút thì từ chối). */
+export const SEPAY_SIGNATURE_MAX_SKEW_MS = 5 * 60 * 1000;
+
+export type WebhookSignatureResult =
+  | { ok: true }
+  | { ok: false; reason: 'not_configured' | 'missing_signature' | 'malformed' | 'stale' | 'invalid_signature' };
+
 /**
- * Lấy secret từ header `x-webhook-secret` hoặc `Authorization: Bearer/Apikey <secret>`.
+ * Tính chữ ký HMAC-SHA256 theo đặc tả SePay: hex( HMAC(secret, `${timestamp}.${rawBody}`) ).
+ * Ký trên BYTE GỐC của body, không ký lại JSON đã parse.
  */
-export function extractWebhookSecret(headers: Headers): string | null {
-  const customHeader = headers.get('x-webhook-secret')?.trim();
-  if (customHeader) return customHeader;
-
-  const authHeader = headers.get('authorization')?.trim();
-  if (!authHeader) return null;
-
-  const match = authHeader.match(/^(?:Bearer|Apikey)\s+(.+)$/i);
-  if (!match?.[1]) return null;
-  const token = match[1].trim();
-  return token || null;
+export function computeSepaySignature(secret: string, timestamp: string, rawBody: Buffer | string): string {
+  return crypto
+    .createHmac('sha256', secret)
+    .update(`${timestamp}.`)
+    .update(typeof rawBody === 'string' ? Buffer.from(rawBody, 'utf8') : rawBody)
+    .digest('hex');
 }
 
-export function verifyDonateWebhookSecret(
-  headers: Headers,
-  envSecret: string | undefined = process.env.DONATE_WEBHOOK_SECRET
-): { ok: true } | { ok: false; reason: 'not_configured' | 'unauthorized' } {
-  const expected = envSecret?.trim() || '';
-  if (expected.length < MIN_WEBHOOK_SECRET_LENGTH) {
+/**
+ * Xác thực webhook SePay bằng HMAC-SHA256 (header `X-SePay-Signature: sha256=<hex>` và `X-SePay-Timestamp`).
+ * - Secret không bao giờ đi qua mạng; sửa body/timestamp đều làm hỏng chữ ký.
+ * - Timestamp lệch quá 5 phút bị từ chối để chống replay request cũ.
+ * - So sánh hằng thời gian (timingSafeEqual).
+ */
+export function verifySepaySignature(
+  headers: Pick<Headers, 'get'>,
+  rawBody: Buffer | string,
+  envSecret: string | undefined = process.env.DONATE_WEBHOOK_SECRET,
+  nowMs = Date.now()
+): WebhookSignatureResult {
+  const secret = envSecret?.trim() || '';
+  if (secret.length < MIN_WEBHOOK_SECRET_LENGTH) {
     return { ok: false, reason: 'not_configured' };
   }
 
-  const provided = extractWebhookSecret(headers);
-  if (!provided) {
-    return { ok: false, reason: 'unauthorized' };
+  const signatureHeader = headers.get('x-sepay-signature')?.trim() || '';
+  const timestampHeader = headers.get('x-sepay-timestamp')?.trim() || '';
+  if (!signatureHeader || !timestampHeader) {
+    return { ok: false, reason: 'missing_signature' };
   }
 
-  if (!safeEqual(provided, expected)) {
-    return { ok: false, reason: 'unauthorized' };
+  const sigMatch = signatureHeader.match(/^sha256=([0-9a-fA-F]{64})$/);
+  if (!sigMatch || !/^\d{1,12}$/.test(timestampHeader)) {
+    return { ok: false, reason: 'malformed' };
+  }
+
+  const timestampMs = Number(timestampHeader) * 1000;
+  if (!Number.isSafeInteger(timestampMs) || Math.abs(nowMs - timestampMs) > SEPAY_SIGNATURE_MAX_SKEW_MS) {
+    return { ok: false, reason: 'stale' };
+  }
+
+  const expected = Buffer.from(computeSepaySignature(secret, timestampHeader, rawBody), 'hex');
+  const provided = Buffer.from(sigMatch[1].toLowerCase(), 'hex');
+  if (provided.length !== expected.length || !crypto.timingSafeEqual(provided, expected)) {
+    return { ok: false, reason: 'invalid_signature' };
   }
 
   return { ok: true };
@@ -114,17 +132,8 @@ export function parseVndAmountString(raw: string): number {
   const digits = whole.replace(/\D/g, '');
   if (!digits) return 0;
   const parsed = Number.parseInt(digits, 10);
-  if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 1_000_000_000_000) return 0;
+  if (!Number.isFinite(parsed) || parsed <= 0 || parsed > MAX_NOTIFICATION_AMOUNT) return 0;
   return parsed;
-}
-
-function normalizeSource(raw: unknown, isSepayPayload = false): DonationWebhookSource {
-  const s = cleanText(raw, 20).toLowerCase();
-  if (s === 'tasker') return 'tasker';
-  if (s === 'sepay') return 'sepay';
-  if (s === 'webhook') return 'webhook';
-  if (s === 'macrodroid') return 'macrodroid';
-  return isSepayPayload ? 'sepay' : 'macrodroid';
 }
 
 function stripBalanceSegment(text: string): string {
@@ -138,95 +147,56 @@ function stripBalanceSegment(text: string): string {
     .trim();
 }
 
-function extractNoteFromNotification(fullText: string): string {
-  const noteMatch = fullText.match(/(?:\bND|\bNoi\s*dung|\bNội\s*dung)\s*[:\-]\s*(.+)$/i);
-  if (!noteMatch?.[1]) return '';
-
-  const withoutBalance = stripBalanceSegment(noteMatch[1]);
-  return withoutBalance.replace(/[.\s]+$/, '').slice(0, 300).trim();
-}
-
-function extractTransactionTime(fullText: string): string {
-  const match = fullText.match(
-    /(?:lúc|luc)?\s*(\d{1,2}:\d{2}(?::\d{2})?\s+\d{1,2}\/\d{1,2}\/\d{2,4}|\d{1,2}\/\d{1,2}\/\d{2,4}\s+\d{1,2}:\d{2}(?::\d{2})?)/i
-  );
-  return match?.[1]?.trim().slice(0, 64) || '';
-}
-
-function extractAccountNumber(fullText: string): string {
-  const match = fullText.match(/(?:Tài\s*khoản|Tai\s*khoan|TK)\s*[:.]?\s*([A-Za-z0-9xX*]{4,24})/i);
-  return match?.[1]?.trim().slice(0, 32) || '';
-}
-
 export function isDonationKeywordMatched(note: string): boolean {
   if (!note.trim()) return false;
   const normalized = normalizeSearchText(note);
   return DONATE_KEYWORDS.some((kw) => normalized.includes(kw));
 }
 
-/**
- * Phân tích thông báo OTT/SMS từ app BIDV SmartBanking (hoặc payload JSON có sẵn)
- * thành giao dịch tiền vào chuẩn hóa, bỏ qua tiền ra và thông báo quảng cáo.
- */
-export function parseBidvNotification(
-  input: DonateWebhookPayloadInput,
-  nowMs = Date.now()
-): ParsedDonateNotification {
-  const title = cleanText(input.title, 200);
-  const bodyText = cleanText(input.text ?? input.message, MAX_NOTIFICATION_TEXT_LENGTH);
-  const combinedText = [title, bodyText].filter(Boolean).join(' ').trim();
+function parseTransferAmount(raw: unknown): number {
+  if (typeof raw === 'number') {
+    if (!Number.isFinite(raw) || raw <= 0 || raw > MAX_NOTIFICATION_AMOUNT) return 0;
+    return Math.floor(raw);
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.startsWith('-')) return 0;
+    return parseVndAmountString(trimmed);
+  }
+  return 0;
+}
 
-  const explicitType = cleanText(input.transferType, 16).toLowerCase();
-  if (explicitType === 'out') {
+/**
+ * Chuẩn hóa payload SePay Webhook thành giao dịch tiền vào.
+ * - Chỉ nhận `transferType: "in"`; tiền ra hoặc định dạng lạ bị bỏ qua.
+ * - Bắt buộc có mã giao dịch (`referenceCode` hoặc `id`) để chống ghi trùng tuyệt đối,
+ *   không bao giờ dedupe theo thời gian.
+ */
+export function parseSepayWebhook(input: SepayWebhookPayload): ParsedDonateNotification {
+  const transferType = cleanText(input.transferType, 16).toLowerCase();
+  if (transferType === 'out') {
     return { kind: 'ignored', reason: 'outgoing' };
   }
-
-  const isSepayPayload = input.transferAmount !== undefined || input.referenceCode !== undefined;
-  let amount = 0;
-
-  const rawStructuredAmount = input.amount ?? input.transferAmount;
-  if (typeof rawStructuredAmount === 'number' && Number.isFinite(rawStructuredAmount) && rawStructuredAmount > 0) {
-    amount = Math.floor(rawStructuredAmount);
-  } else if (typeof rawStructuredAmount === 'string' && rawStructuredAmount.trim()) {
-    const rawAmount = rawStructuredAmount.trim();
-    if (rawAmount.startsWith('-')) {
-      return { kind: 'ignored', reason: 'outgoing' };
-    }
-    amount = parseVndAmountString(rawAmount);
+  if (transferType !== 'in') {
+    return { kind: 'ignored', reason: 'unrecognized_format' };
   }
 
-  if (amount <= 0 && combinedText) {
-    // Kiểm tra giao dịch tiền vào: "+ 50,000 VND" hoặc "vào 50,000 VND"
-    const incomingMatch = combinedText.match(
-      /(?:^|[\s:(])(?:\+|(?:tiền\s+)?vào\s*\+?|(?:tien\s+)?vao\s*\+?)\s*([\d.,]+)\s*(?:VND|VNĐ|đ|d(?=\s|[.,;]|$))/i
-    );
-
-    if (incomingMatch?.[1]) {
-      amount = parseVndAmountString(incomingMatch[1]);
-    } else {
-      // Nếu là giao dịch tiền ra ("ra - 50,000 VND" hoặc "-50,000 VND") -> bỏ qua rõ ràng
-      const outgoingMatch = combinedText.match(
-        /(?:^|[\s:(])(?:ra\s*-?|-\s*)([\d.,]+)\s*(?:VND|VNĐ|đ|d(?=\s|[.,;]|$))/i
-      );
-      if (outgoingMatch) {
-        return { kind: 'ignored', reason: 'outgoing' };
-      }
-      return { kind: 'ignored', reason: 'unrecognized_format' };
-    }
-  }
-
+  const amount = parseTransferAmount(input.transferAmount);
   if (amount <= 0) {
-    return {
-      kind: 'ignored',
-      reason: combinedText ? 'invalid_amount' : 'unrecognized_format',
-    };
+    return { kind: 'ignored', reason: 'invalid_amount' };
   }
 
-  const explicitContent = cleanText(input.content, 300);
-  const note = explicitContent
-    ? stripBalanceSegment(explicitContent)
-    : extractNoteFromNotification(combinedText);
+  const gateway = cleanText(input.gateway, 32).toUpperCase() || 'BIDV';
+  const transactionId =
+    cleanText(input.referenceCode, 128) ||
+    (typeof input.id === 'number' && Number.isFinite(input.id)
+      ? String(input.id)
+      : cleanText(input.id, 128));
+  if (!transactionId) {
+    return { kind: 'ignored', reason: 'missing_transaction_id' };
+  }
 
+  const note = stripBalanceSegment(cleanText(input.content, 300));
   const rawDescription = cleanText(input.description, 400);
   const cleanedDescription = rawDescription ? stripBalanceSegment(rawDescription) : '';
   const description =
@@ -234,34 +204,19 @@ export function parseBidvNotification(
       ? cleanedDescription
       : '';
 
-  const accountNumber =
-    cleanText(input.subAccount, 32) ||
-    cleanText(input.accountNumber, 32) ||
-    extractAccountNumber(combinedText);
-  const gateway = cleanText(input.gateway, 32).toUpperCase() || 'BIDV';
-  const source = normalizeSource(input.source, isSepayPayload);
-  const transactionTimeText =
-    cleanText(input.transactionDate, 64) ||
-    cleanText(input.receivedAt, 64) ||
-    extractTransactionTime(combinedText);
+  const accountNumber = cleanText(input.subAccount, 32) || cleanText(input.accountNumber, 32);
+  const transactionTimeText = cleanText(input.transactionDate, 64);
 
-  const explicitCodeField = cleanText(input.code, 32);
   const invoiceCode =
-    extractInvoiceCode(explicitCodeField) ||
+    extractInvoiceCode(cleanText(input.code, 32)) ||
     extractInvoiceCode(note) ||
     extractInvoiceCode(cleanedDescription);
 
-  const transactionId =
-    cleanText(input.transactionId, 128) ||
-    cleanText(input.referenceCode, 128) ||
-    (typeof input.id === 'number' && Number.isFinite(input.id)
-      ? String(input.id)
-      : cleanText(input.id, 128));
-  const timeBucket = transactionTimeText || String(Math.floor(nowMs / 15_000));
-  const dedupeRaw = transactionId
-    ? `tx:${gateway}:${transactionId}`
-    : [gateway, accountNumber, amount, normalizeSearchText(note), timeBucket].join('|');
-  const dedupeHash = crypto.createHash('sha256').update(dedupeRaw).digest('hex');
+  // Giữ nguyên công thức cũ `tx:<gateway>:<mã>` để tương thích với bản ghi SePay đã có trong DB
+  const dedupeHash = crypto
+    .createHash('sha256')
+    .update(`tx:${gateway}:${transactionId}`)
+    .digest('hex');
 
   return {
     kind: 'donation',
@@ -272,46 +227,24 @@ export function parseBidvNotification(
     matchedKeyword: Boolean(invoiceCode) || isDonationKeywordMatched(note || description),
     gateway,
     accountNumber,
-    source,
+    source: 'sepay',
     transactionTimeText,
     dedupeHash,
   };
 }
 
-function parseFormParams(rawBody: string): DonateWebhookPayloadInput | null {
-  const params = new URLSearchParams(rawBody);
-  const out: Record<string, string> = {};
-  for (const [k, v] of params.entries()) {
-    out[k] = v;
-  }
-  return Object.keys(out).length > 0 ? out : null;
-}
-
-export function parseWebhookBody(
-  rawBody: string,
-  contentType: string | null
-): DonateWebhookPayloadInput | null {
+/** SePay luôn gửi JSON object; mọi định dạng khác bị từ chối. */
+export function parseWebhookBody(rawBody: string): SepayWebhookPayload | null {
   const trimmed = rawBody.trim();
   if (!trimmed) return null;
-
-  const isForm = Boolean(
-    contentType?.toLowerCase().includes('application/x-www-form-urlencoded')
-  );
-
-  if (isForm) {
-    return parseFormParams(rawBody);
-  }
 
   try {
     const parsed: unknown = JSON.parse(trimmed);
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as DonateWebhookPayloadInput;
+      return parsed as SepayWebhookPayload;
     }
   } catch {
-    // Fallback sang form-urlencoded nếu client gửi dạng key=value nhưng thiếu header
-    if (!trimmed.startsWith('{') && trimmed.includes('=')) {
-      return parseFormParams(rawBody);
-    }
+    // JSON không hợp lệ
   }
 
   return null;
@@ -325,10 +258,11 @@ export function formatDonateTelegramMessage(
     invoiceCode?: string | null;
     donorName?: string;
     donorMessage?: string;
+    /** Số tiền hóa đơn yêu cầu khi giao dịch chuyển thiếu (hóa đơn vẫn pending) */
+    underpaidInvoiceAmount?: number;
     matchedKeyword: boolean;
     gateway: string;
     accountNumber: string;
-    source: DonationWebhookSource;
     transactionTimeText: string;
   },
   date = new Date()
@@ -342,15 +276,6 @@ export function formatDonateTelegramMessage(
     ? `${donation.gateway} (${donation.accountNumber})`
     : donation.gateway;
 
-  const sourceLabel =
-    donation.source === 'macrodroid'
-      ? 'MacroDroid (Android)'
-      : donation.source === 'tasker'
-        ? 'Tasker (Android)'
-        : donation.source === 'sepay'
-          ? 'SePay Webhook'
-          : 'Webhook';
-
   const lines = [header];
   if (donation.donorName) {
     lines.push(`Người ủng hộ: ${donation.donorName}`);
@@ -361,13 +286,18 @@ export function formatDonateTelegramMessage(
   if (donation.invoiceCode) {
     lines.push(`Mã hóa đơn: ${donation.invoiceCode}`);
   }
+  if (donation.underpaidInvoiceAmount && donation.underpaidInvoiceAmount > donation.amount) {
+    lines.push(
+      `⚠️ Chuyển thiếu: hóa đơn yêu cầu ${donation.underpaidInvoiceAmount.toLocaleString('vi-VN')}đ, hóa đơn vẫn chờ thanh toán`
+    );
+  }
   lines.push(`Ngân hàng: ${accountLabel}`);
   lines.push(`Nội dung CK: ${donation.note || '(Không có nội dung)'}`);
   if (donation.description && donation.description !== donation.note) {
     lines.push(`Chi tiết NH: ${donation.description}`);
   }
   lines.push(`Thời gian: ${donation.transactionTimeText || getVietnamTimeString(date)}`);
-  lines.push(`Nguồn: ${sourceLabel}`);
+  lines.push('Nguồn: SePay Webhook');
 
   return lines.join('\n');
 }

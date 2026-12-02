@@ -35,11 +35,16 @@ export async function GET(
 
     const invoice = await DonationInvoice.findOne({ code: normalizedCode })
       .select(
-        'code accessTokenHash status amount paidAmount paidAt donorName donorMessage transferContent createdAt'
+        'code accessTokenHash status amount paidAmount paidAt donorName donorMessage transferContent createdAt expiresAt'
       )
       .lean();
 
     if (!invoice || !safeEqual(hashInvoiceToken(token), invoice.accessTokenHash)) {
+      return NextResponse.json({ error: 'Không tìm thấy hóa đơn' }, { status: 404 });
+    }
+
+    // TTL của MongoDB có thể trễ tới ~60 giây: coi hóa đơn pending đã quá hạn như đã bị xóa
+    if (invoice.status === 'pending' && invoice.expiresAt && invoice.expiresAt.getTime() <= Date.now()) {
       return NextResponse.json({ error: 'Không tìm thấy hóa đơn' }, { status: 404 });
     }
 
@@ -54,6 +59,7 @@ export async function GET(
         donorMessage: invoice.donorMessage,
         transferContent: invoice.transferContent,
         createdAt: invoice.createdAt,
+        expiresAt: invoice.expiresAt ?? null,
       },
       { headers: { 'Cache-Control': 'no-store' } }
     );

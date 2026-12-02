@@ -2,6 +2,9 @@ import mongoose, { Schema, Document } from 'mongoose';
 
 export type DonationInvoiceStatus = 'pending' | 'paid';
 
+/** Hóa đơn chưa thanh toán tự bị MongoDB xóa sau 72 giờ (TTL index trên `expiresAt`). */
+export const DONATION_INVOICE_TTL_MS = 72 * 60 * 60 * 1000;
+
 export interface IDonationInvoice extends Document {
   code: string;
   accessTokenHash: string;
@@ -14,6 +17,8 @@ export interface IDonationInvoice extends Document {
   paidAmount: number;
   paidAt: Date | null;
   donationId?: mongoose.Types.ObjectId | null;
+  /** Chỉ có khi pending; bị $unset khi paid để hóa đơn đã thanh toán không bao giờ bị xóa */
+  expiresAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -80,9 +85,16 @@ const DonationInvoiceSchema = new Schema<IDonationInvoice>(
       ref: 'Donation',
       default: null,
     },
+    expiresAt: {
+      type: Date,
+    },
   },
   { timestamps: true }
 );
+
+// TTL: MongoDB tự xóa tài liệu khi `expiresAt` đã qua (tiến trình nền chạy ~mỗi 60 giây).
+// Tài liệu không có `expiresAt` (hóa đơn đã paid, hoặc tạo trước bản cập nhật này) không bị xóa.
+DonationInvoiceSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
 export const DonationInvoice =
   (mongoose.models.DonationInvoice as mongoose.Model<IDonationInvoice> | undefined) ||

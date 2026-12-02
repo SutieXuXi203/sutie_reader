@@ -11,7 +11,7 @@ import {
   generateInvoiceToken,
   hashInvoiceToken,
 } from '@/lib/donateInvoice';
-import { DonationInvoice } from '@/models/DonationInvoice';
+import { DONATION_INVOICE_TTL_MS, DonationInvoice } from '@/models/DonationInvoice';
 
 export const dynamic = 'force-dynamic';
 
@@ -70,6 +70,7 @@ export async function POST(request: NextRequest) {
           amount,
           transferContent,
           status: 'pending',
+          expiresAt: new Date(Date.now() + DONATION_INVOICE_TTL_MS),
         });
         break;
       } catch (err) {
@@ -93,6 +94,7 @@ export async function POST(request: NextRequest) {
         transferContent: createdInvoice.transferContent,
         status: createdInvoice.status,
         createdAt: createdInvoice.createdAt,
+        expiresAt: createdInvoice.expiresAt,
       },
       { status: 201 }
     );
