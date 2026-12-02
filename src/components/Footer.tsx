@@ -20,7 +20,7 @@ export function Footer() {
             Liên hệ
           </Link>
           <Link href="/donate" className="hover:text-primary transition-colors font-semibold">
-            Donate
+            Ủng hộ
           </Link>
         </div>
       </div>

@@ -104,7 +104,7 @@ export function SiteNav() {
               href="/donate" 
               className={`text-xs font-bold tracking-wide uppercase transition-colors hover:text-primary ${pathname === '/donate' ? 'text-primary' : 'text-muted-foreground'}`}
             >
-              Donate
+              Ủng hộ
             </Link>
           </nav>
 
@@ -233,7 +233,7 @@ export function SiteNav() {
               className={`flex items-center gap-3 px-4 py-3 rounded-[8px] text-sm font-bold border ${pathname === '/donate' ? 'border-primary bg-secondary/30 text-primary' : 'border-border bg-card text-foreground'}`}
             >
               <AnimatedHeart className="w-4 h-4" />
-              <span>Donate</span>
+              <span>Ủng hộ</span>
             </Link>
           </nav>
         </div>

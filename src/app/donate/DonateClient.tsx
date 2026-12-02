@@ -585,7 +585,7 @@ export function DonateClient({
             <div className="text-center max-w-xl mx-auto mb-7">
               <p className="text-[10px] font-bold uppercase tracking-wider text-primary mb-2 inline-flex items-center justify-center gap-1.5 px-2.5 py-1 rounded-full bg-secondary border border-border/80">
                 <Heart className="w-3.5 h-3.5 text-rose-500 fill-rose-500/20" />
-                Donate · Ủng hộ
+                Ủng hộ
               </p>
               <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-foreground mb-2">
                 Tiếp sức cho Sutie Reader
