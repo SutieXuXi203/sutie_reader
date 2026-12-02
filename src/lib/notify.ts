@@ -1,6 +1,24 @@
-import { gooeyToast, type GooeyPromiseData, type GooeyToastOptions } from 'goey-toast';
+'use client';
 
-type ToastVariant = 'default' | 'success' | 'error' | 'warning' | 'info';
+export type ToastVariant = 'default' | 'success' | 'error' | 'warning' | 'info' | 'loading';
+
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+  successLabel?: string;
+}
+
+export interface ToastItem {
+  id: string;
+  type: ToastVariant;
+  title: string;
+  description?: string;
+  action?: ToastAction;
+  /** Thời gian hiển thị (ms). Đặt Infinity để không tự đóng (ví dụ trạng thái loading). */
+  duration: number;
+  /** Bộ đếm để reset thanh tiến trình khi toast cập nhật tại chỗ (ví dụ notify.promise). */
+  progressVersion: number;
+}
 
 type PromiseConfig<T> = {
   loading: string;
@@ -9,103 +27,119 @@ type PromiseConfig<T> = {
   loadingDescription?: string;
   successDescription?: string | ((data: T) => string);
   errorDescription?: string | ((error: unknown) => string);
-};
-
-const palette: Record<ToastVariant, Pick<GooeyToastOptions, 'fillColor' | 'borderColor'>> = {
-  default: {
-    fillColor: 'var(--card)',
-    borderColor: 'var(--border)',
-  },
-  success: {
-    fillColor: 'var(--card)',
-    borderColor: 'var(--primary)',
-  },
-  info: {
-    fillColor: 'var(--card)',
-    borderColor: 'var(--primary)',
-  },
-  warning: {
-    fillColor: 'var(--card)',
-    borderColor: 'var(--primary)',
-  },
-  error: {
-    fillColor: 'var(--card)',
-    borderColor: 'var(--primary)',
-  },
+  duration?: number;
 };
 
 export type NotifyExtra =
   | string
   | {
       description?: string;
-      action?: {
-        label: string;
-        onClick: () => void;
-        successLabel?: string;
-      };
+      action?: ToastAction;
       duration?: number;
     };
 
-const getOptions = (
+let currentToast: ToastItem | null = null;
+let sequence = 0;
+const listeners = new Set<() => void>();
+
+function emitChange() {
+  listeners.forEach((listener) => listener());
+}
+
+export function subscribeToast(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+export function getToastSnapshot(): ToastItem | null {
+  return currentToast;
+}
+
+export function getToastServerSnapshot(): ToastItem | null {
+  return null;
+}
+
+function createId(): string {
+  sequence += 1;
+  return `toast-${sequence}-${Date.now()}`;
+}
+
+export function dismissToast(id?: string) {
+  if (!currentToast) return;
+  if (id && currentToast.id !== id) return;
+  currentToast = null;
+  emitChange();
+}
+
+export function updateToast(
+  id: string,
+  patch: Partial<Omit<ToastItem, 'id' | 'progressVersion'>>
+) {
+  if (!currentToast || currentToast.id !== id) return;
+  currentToast = {
+    ...currentToast,
+    ...patch,
+    progressVersion: currentToast.progressVersion + 1,
+  };
+  emitChange();
+}
+
+function pushToast(
   type: ToastVariant,
+  title: string,
   defaultDuration: number,
   extra?: NotifyExtra
-): GooeyToastOptions => {
+): string {
   const description = typeof extra === 'string' ? extra : extra?.description;
   const action = typeof extra === 'object' ? extra?.action : undefined;
   const duration = (typeof extra === 'object' && extra?.duration) || defaultDuration;
 
-  return {
+  const id = createId();
+  currentToast = {
+    id,
+    type,
+    title,
     description,
-    timing: { displayDuration: duration },
-    showProgress: true,
-    borderWidth: 1.25,
-    preset: 'smooth',
-    ...palette[type],
-    ...(action ? { action } : {}),
-    classNames: {
-      wrapper: `app-toast app-toast--${type}`,
-      content: 'app-toast-content',
-      title: 'app-toast-title',
-      description: 'app-toast-description',
-      actionWrapper: 'app-toast-action-wrapper',
-      actionButton: 'app-toast-action-button',
-    },
+    action,
+    duration,
+    progressVersion: 1,
   };
-};
-
-const getPromiseOptions = <T>(config: PromiseConfig<T>): GooeyPromiseData<T> => ({
-  loading: config.loading,
-  success: config.success,
-  error: config.error,
-  description: {
-    loading: config.loadingDescription,
-    success: config.successDescription,
-    error: config.errorDescription,
-  },
-  borderWidth: 1.25,
-  preset: 'smooth',
-  ...palette.default,
-  classNames: {
-    wrapper: 'app-toast app-toast--promise',
-    content: 'app-toast-content',
-    title: 'app-toast-title',
-    description: 'app-toast-description',
-    actionButton: 'app-toast-action-button',
-  },
-});
+  emitChange();
+  return id;
+}
 
 export const notify = {
-  success: (title: string, extra?: NotifyExtra) =>
-    gooeyToast.success(title, getOptions('success', 3500, extra)),
-  error: (title: string, extra?: NotifyExtra) =>
-    gooeyToast.error(title, getOptions('error', 4000, extra)),
-  info: (title: string, extra?: NotifyExtra) =>
-    gooeyToast.info(title, getOptions('info', 3500, extra)),
-  warning: (title: string, extra?: NotifyExtra) =>
-    gooeyToast.warning(title, getOptions('warning', 4000, extra)),
-  show: (title: string, extra?: NotifyExtra) =>
-    gooeyToast(title, getOptions('default', 3500, extra)),
-  promise: <T>(promise: Promise<T>, config: PromiseConfig<T>) =>
-    gooeyToast.promise(promise, getPromiseOptions(config)),
+  success: (title: string, extra?: NotifyExtra) => pushToast('success', title, 3500, extra),
+  error: (title: string, extra?: NotifyExtra) => pushToast('error', title, 4000, extra),
+  info: (title: string, extra?: NotifyExtra) => pushToast('info', title, 3500, extra),
+  warning: (title: string, extra?: NotifyExtra) => pushToast('warning', title, 4000, extra),
+  show: (title: string, extra?: NotifyExtra) => pushToast('default', title, 3500, extra),
+  dismiss: dismissToast,
+  promise: <T>(promise: Promise<T>, config: PromiseConfig<T>) => {
+    const id = pushToast('loading', config.loading, Infinity, config.loadingDescription);
+    const doneDuration = config.duration ?? 3500;
+
+    promise.then(
+      (data) => {
+        const title = typeof config.success === 'function' ? config.success(data) : config.success;
+        const description =
+          typeof config.successDescription === 'function'
+            ? config.successDescription(data)
+            : config.successDescription;
+        updateToast(id, { type: 'success', title, description, duration: doneDuration });
+      },
+      (err) => {
+        const title = typeof config.error === 'function' ? config.error(err) : config.error;
+        const description =
+          typeof config.errorDescription === 'function'
+            ? config.errorDescription(err)
+            : config.errorDescription;
+        updateToast(id, { type: 'error', title, description, duration: doneDuration });
+      }
+    );
+
+    return id;
+  },
 };
