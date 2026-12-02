@@ -86,7 +86,13 @@ export async function PATCH(
         if (!ObjectId.isValid(id)) {
             return NextResponse.json({ error: 'ID người dùng không hợp lệ' }, { status: 400 });
         }
-        const body = await request.json();
+        let body;
+        try {
+          body = await request.json();
+        } catch {
+          // Body không phải JSON hợp lệ là lỗi của client (400), không phải lỗi hệ thống (500)
+          return NextResponse.json({ error: 'Dữ liệu JSON không hợp lệ' }, { status: 400 });
+        }
         const { role } = body;
 
         const targetUser = await User.findById(id).select('email role name avatar');

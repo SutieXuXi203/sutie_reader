@@ -211,7 +211,7 @@ async function fetchUpstreamBuffer(fileId: string, subject: string) {
       }
     } catch (fallbackError: unknown) {
       const err = fallbackError as { status?: number; message?: string } | null;
-      if (err?.status === 404 || err?.status === 413 || err?.status === 415) {
+      if (err?.status === 403 || err?.status === 404 || err?.status === 413 || err?.status === 415) {
         throw new ImageRouteError(err.message || 'Image unavailable', err.status);
       }
       console.error(`[Image Route] Direct Google Drive fallback also failed for ${fileId}:`, fallbackError);

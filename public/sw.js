@@ -1,7 +1,8 @@
 // Sutie Reader - Client-Side Image Cache Service Worker
 // Lưu trữ vĩnh viễn ảnh truyện trên máy người đọc (0đ, hoạt động offline, tốc độ 0ms)
 
-const CACHE_NAME = 'sutie-reader-images-v1';
+// v2: bỏ cache cũ có thể chứa ảnh gốc của admin (raw=1/pre_scrambled=1) do v1 lưu cả phản hồi no-store
+const CACHE_NAME = 'sutie-reader-images-v2';
 const MAX_IMAGE_ENTRIES = 800; // Giữ tối đa 800 ảnh truyện gần nhất trên máy
 
 self.addEventListener('install', (event) => {
@@ -53,6 +54,9 @@ self.addEventListener('fetch', (event) => {
   // Nếu người dùng cố ý bấm nút Thử lại (retry có param ?t=...), lấy trực tiếp từ mạng
   if (url.searchParams.has('t')) return;
 
+  // Ảnh gốc chỉ dành cho admin: không bao giờ lưu trên máy (máy dùng chung / đổi tài khoản)
+  if (url.searchParams.get('raw') === '1' || url.searchParams.get('pre_scrambled') === '1') return;
+
   event.respondWith(
     (async () => {
       const cache = await caches.open(CACHE_NAME);
@@ -72,7 +76,8 @@ self.addEventListener('fetch', (event) => {
         if (
           networkResponse.ok &&
           networkResponse.status === 200 &&
-          (networkResponse.headers.get('content-type') || '').includes('image')
+          (networkResponse.headers.get('content-type') || '').includes('image') &&
+          !/no-store/i.test(networkResponse.headers.get('cache-control') || '')
         ) {
           await cache.put(request, networkResponse.clone());
           void trimCache(cache, MAX_IMAGE_ENTRIES);
@@ -89,4 +94,15 @@ self.addEventListener('fetch', (event) => {
       }
     })()
   );
+});
+
+// Trang gửi lệnh xóa cache ảnh khi đăng xuất / đổi tài khoản
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'CLEAR_IMAGE_CACHE') {
+    event.waitUntil(
+      caches.keys().then((names) =>
+        Promise.all(names.filter((n) => n.startsWith('sutie-reader-images-')).map((n) => caches.delete(n)))
+      )
+    );
+  }
 });

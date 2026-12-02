@@ -155,19 +155,33 @@ export function formatReadingDuration(seconds: number): string {
 /**
  * Ghi nhận thời lượng phiên đọc vào `accessedUsers` và trả về tổng thời gian đọc tích lũy
  */
+/** Trần cho phiên đọc khi chưa có mốc truy cập nào trên truyện (client chưa kịp ghi nhận truy cập): 6 giờ */
+export const MAX_UNTRACKED_SESSION_SECONDS = 6 * 60 * 60;
+
 export async function recordReadingSession(
   postId: string,
   user: TrackedUser,
   durationSeconds: number
-): Promise<{ totalReadingTime: number }> {
+): Promise<{ totalReadingTime: number; recordedSeconds: number }> {
   const normalizedEmail = user.email.toLowerCase().trim();
-  const safeDuration = Math.max(0, Math.floor(durationSeconds));
   const now = new Date();
   const displayName = user.name || normalizedEmail.split('@')[0];
   const avatar = user.avatar || '';
   const role = user.role || 'guest';
   const userId = user.id && ObjectId.isValid(user.id) ? new ObjectId(user.id) : undefined;
   const _id = new ObjectId(postId);
+
+  // Thời lượng do client tự khai: không tin hoàn toàn. Một phiên đọc không thể dài hơn thời gian thực đã trôi qua
+  // kể từ lần cuối người này mở truyện / gửi phiên đọc (lastAccessedAt) — chặn việc gửi lặp để thổi phồng thống kê.
+  const existing = await Post.findOne(
+    { _id, 'accessedUsers.email': normalizedEmail },
+    { accessedUsers: { $elemMatch: { email: normalizedEmail } } }
+  ).lean<{ accessedUsers?: Array<{ lastAccessedAt?: Date }> } | null>();
+  const lastAccessedAt = existing?.accessedUsers?.[0]?.lastAccessedAt;
+  const maxSeconds = lastAccessedAt
+    ? Math.max(0, Math.ceil((now.getTime() - new Date(lastAccessedAt).getTime()) / 1000))
+    : MAX_UNTRACKED_SESSION_SECONDS;
+  const safeDuration = Math.min(Math.max(0, Math.floor(durationSeconds)), maxSeconds);
 
   // 1. Cập nhật tăng readingTime và lastAccessedAt nếu đã có bản ghi của user
   const updated = await Post.findOneAndUpdate(
@@ -188,6 +202,7 @@ export async function recordReadingSession(
   if (updated?.accessedUsers && updated.accessedUsers.length > 0) {
     return {
       totalReadingTime: updated.accessedUsers[0].readingTime || safeDuration,
+      recordedSeconds: safeDuration,
     };
   }
 
@@ -228,8 +243,9 @@ export async function recordReadingSession(
 
     return {
       totalReadingTime: fallbackUpdated?.accessedUsers?.[0]?.readingTime || safeDuration,
+      recordedSeconds: safeDuration,
     };
   }
 
-  return { totalReadingTime: safeDuration };
+  return { totalReadingTime: safeDuration, recordedSeconds: safeDuration };
 }

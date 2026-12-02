@@ -32,7 +32,14 @@ export async function POST(request: NextRequest) {
         if (!user) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
-        const { postId, chapterIndex = 0, currentPage, totalPages } = await request.json();
+        let jsonBody;
+        try {
+          jsonBody = await request.json();
+        } catch {
+          // Body không phải JSON hợp lệ là lỗi của client (400), không phải lỗi hệ thống (500)
+          return NextResponse.json({ error: 'Dữ liệu JSON không hợp lệ' }, { status: 400 });
+        }
+        const { postId, chapterIndex = 0, currentPage, totalPages } = jsonBody;
         const { ObjectId } = await import('mongodb');
         if (!postId || !ObjectId.isValid(postId) || currentPage === undefined || totalPages === undefined) {
             return NextResponse.json({ error: 'Missing or invalid required fields' }, { status: 400 });

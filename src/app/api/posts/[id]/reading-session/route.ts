@@ -7,6 +7,11 @@ import { getAuthUser } from '@/lib/auth';
 import { canViewPost, type PostContext } from '@/lib/permissions';
 import { logApiError, logApiAction } from '@/lib/telegramLogger';
 import { recordReadingSession, formatReadingDuration } from '@/lib/trackAccess';
+import { checkRateLimit } from '@/lib/memoryRateLimit';
+
+// Mỗi lần rời trang chỉ gửi 1 phiên đọc; giới hạn để không ai spam bot Telegram / thống kê
+const READING_SESSION_MAX_PER_WINDOW = 6;
+const READING_SESSION_WINDOW_MS = 60_000;
 
 const readingSessionSchema = z.object({
   durationSeconds: z.number().int().min(1).max(86400),
@@ -31,6 +36,18 @@ export async function POST(
       return NextResponse.json({ error: 'ID bài viết không hợp lệ' }, { status: 400 });
     }
 
+    const rate = await checkRateLimit(
+      `reading-session:${user.id}`,
+      READING_SESSION_MAX_PER_WINDOW,
+      READING_SESSION_WINDOW_MS
+    );
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: 'Quá nhiều phiên đọc, vui lòng thử lại sau.' },
+        { status: 429, headers: { 'Retry-After': String(rate.retryAfter) } }
+      );
+    }
+
     const rawBody = await request.json().catch(() => null);
     if (!rawBody) {
       return NextResponse.json({ error: 'Dữ liệu không hợp lệ' }, { status: 400 });
@@ -39,7 +56,7 @@ export async function POST(
     const parsed = readingSessionSchema.safeParse(rawBody);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: 'Dữ liệu phiên đọc không hợp lệ', details: parsed.error.format() },
+        { error: 'Dữ liệu phiên đọc không hợp lệ' },
         { status: 400 }
       );
     }
@@ -72,9 +89,14 @@ export async function POST(
       );
     }
 
-    const { totalReadingTime } = await recordReadingSession(id, user, durationSeconds);
+    const { totalReadingTime, recordedSeconds } = await recordReadingSession(id, user, durationSeconds);
 
-    const formattedDuration = formatReadingDuration(durationSeconds);
+    // Sau khi chặn trần theo thời gian thực, phiên quá ngắn (gửi lặp) thì không báo Telegram
+    if (recordedSeconds < 10) {
+      return NextResponse.json({ success: true, durationSeconds: recordedSeconds, totalReadingTime });
+    }
+
+    const formattedDuration = formatReadingDuration(recordedSeconds);
     const formattedTotal = formatReadingDuration(totalReadingTime);
     const viewedChapters =
       chapters && chapters.length > 0
@@ -130,7 +152,7 @@ export async function POST(
 
     return NextResponse.json({
       success: true,
-      durationSeconds,
+      durationSeconds: recordedSeconds,
       totalReadingTime,
     });
   } catch (error) {

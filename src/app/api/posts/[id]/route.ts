@@ -588,7 +588,13 @@ export async function PUT(
       return NextResponse.json({ error: 'ID bài viết không hợp lệ' }, { status: 400 });
     }
 
-    const payload = await request.json();
+    let payload;
+    try {
+      payload = await request.json();
+    } catch {
+      // Body không phải JSON hợp lệ là lỗi của client (400), không phải lỗi hệ thống (500)
+      return NextResponse.json({ error: 'Dữ liệu JSON không hợp lệ' }, { status: 400 });
+    }
     const rawTitle = typeof payload?.title === 'string' ? payload.title.trim() : '';
     const title = rawTitle.slice(0, 100);
     if (!title) {

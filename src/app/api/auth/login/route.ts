@@ -16,7 +16,13 @@ const DUMMY_PASSWORD_HASH = '$2b$12$op7CDRh7QFJbwSmypJEMIOAsxUv6vUotgp0/ZbVpYJx5
 export async function POST(request: NextRequest) {
   try {
     await connectDB();
-    const body = await request.json();
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      // Body không phải JSON hợp lệ là lỗi của client (400), không phải lỗi hệ thống (500)
+      return NextResponse.json({ error: 'Dữ liệu JSON không hợp lệ' }, { status: 400 });
+    }
     const parseResult = loginSchema.safeParse(body);
     if (!parseResult.success) {
       return NextResponse.json({ error: JSON.parse(parseResult.error.message)[0].message }, { status: 400 });

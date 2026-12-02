@@ -7,17 +7,19 @@ const VALID_PNG = Buffer.concat([PNG_HEADER, Buffer.alloc(20, 1)]);
 
 describe('Google Drive Direct Fallback', () => {
   it('cứu nguy thành công khi upstream gặp sự cố mạng hoặc timeout', async () => {
+    // Lời gọi metadata trả thư mục cha = thư mục gốc truyện; lời gọi alt=media trả nội dung ảnh
     const mockDrive = {
       files: {
-        get: async () => ({
-          data: VALID_PNG,
-          headers: {},
-        }),
+        get: async (params: { alt?: 'media' }) =>
+          params.alt === 'media'
+            ? { data: VALID_PNG, headers: {} }
+            : { data: { mimeType: 'image/png', parents: ['ROOT_FOLDER_ID'] } },
       },
     };
 
     const result = await fetchDirectDriveImageBuffer('RESCUE_FILE_12345', {
       driveInstance: mockDrive,
+      rootFolderId: 'ROOT_FOLDER_ID',
     });
 
     assert.ok(result);

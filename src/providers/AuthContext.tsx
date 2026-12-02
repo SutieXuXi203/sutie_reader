@@ -2,6 +2,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, ReactNode } from 'react';
 import { notify } from '@/lib/notify';
 import { getCurrentUserAction, logoutAction } from '@/actions/authActions';
+import { clearImageCache, syncImageCacheOwner } from '@/lib/imageCacheClient';
 export interface User {
     id: string;
     email: string;
@@ -65,6 +66,12 @@ export function AuthProvider({
         }
     }, [hasInitialAuth]);
 
+    // Cache ảnh của Service Worker gắn với một tài khoản: đổi tài khoản / hết phiên thì xóa
+    useEffect(() => {
+        if (isLoading) return;
+        syncImageCacheOwner(user?.id ?? null);
+    }, [user?.id, isLoading]);
+
     // Tự động kiểm tra và đồng bộ lại vai trò khi người dùng quay lại tab trình duyệt
     useEffect(() => {
         let lastChecked = Date.now();
@@ -90,6 +97,7 @@ export function AuthProvider({
         try {
             const res = await logoutAction();
             if (res.success) {
+                void clearImageCache();
                 setUser(null);
                 setIsLoading(false);
                 notify.success('Đăng xuất thành công');

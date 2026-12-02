@@ -165,7 +165,13 @@ export async function POST(
       return NextResponse.json({ error: 'ID truyện không hợp lệ' }, { status: 400 });
     }
 
-    const body = await request.json();
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      // Body không phải JSON hợp lệ là lỗi của client (400), không phải lỗi hệ thống (500)
+      return NextResponse.json({ error: 'Dữ liệu JSON không hợp lệ' }, { status: 400 });
+    }
     const { action } = body;
 
     await connectDB();
@@ -330,7 +336,13 @@ export async function DELETE(
 
     if (!targetEmail) {
       try {
-        const body = await request.json();
+        let body;
+        try {
+          body = await request.json();
+        } catch {
+          // Body không phải JSON hợp lệ là lỗi của client (400), không phải lỗi hệ thống (500)
+          return NextResponse.json({ error: 'Dữ liệu JSON không hợp lệ' }, { status: 400 });
+        }
         targetEmail = body?.email;
         if (typeof body?.chapterNumber === 'number' && body.chapterNumber > 0) {
           targetChapterNumber = Math.floor(body.chapterNumber);
