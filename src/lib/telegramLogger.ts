@@ -11,6 +11,17 @@ export const getTelegramConfig = () => {
   return { token, chatId };
 };
 
+/**
+ * Cấu hình Telegram riêng cho thông báo nhận tiền donate (ưu tiên MONEY_TLG_*, lùi về TELEGRAM_*).
+ */
+export const getDonateTelegramConfig = () => {
+  const token =
+    process.env.MONEY_TLG_BOT_TOKEN?.trim() || process.env.TELEGRAM_BOT_TOKEN?.trim();
+  const chatId =
+    process.env.MONEY_TLG_CHAT_ID?.trim() || process.env.TELEGRAM_CHAT_ID?.trim();
+  return { token, chatId };
+};
+
 export const isTelegramConfigured = (): boolean => {
   const { token, chatId } = getTelegramConfig();
   return Boolean(token && chatId);
@@ -31,10 +42,11 @@ interface TelegramApiResponse {
  */
 export const callTelegramApi = (
   endpoint: string,
-  payload: Record<string, unknown>
+  payload: Record<string, unknown>,
+  tokenOverride?: string
 ): Promise<TelegramApiResponse> => {
   return new Promise((resolve, reject) => {
-    const { token } = getTelegramConfig();
+    const token = tokenOverride?.trim() || getTelegramConfig().token;
     if (!token) {
       return reject(new Error('TELEGRAM_BOT_TOKEN is not configured'));
     }
@@ -86,10 +98,13 @@ export const callTelegramApi = (
  * Gửi tin nhắn Telegram an toàn (tự động cắt ngắn nếu vượt quá 4096 ký tự)
  */
 export const sendTelegramMessage = async (
-  text: string
+  text: string,
+  configOverride?: { token?: string; chatId?: string }
 ): Promise<{ success: boolean; messageId?: number; error?: string }> => {
-  const { chatId } = getTelegramConfig();
-  if (!isTelegramConfigured() || !chatId) {
+  const defaultCfg = getTelegramConfig();
+  const token = configOverride?.token?.trim() || defaultCfg.token;
+  const chatId = configOverride?.chatId?.trim() || defaultCfg.chatId;
+  if (!token || !chatId) {
     return { success: false, error: 'Telegram credentials missing' };
   }
 
@@ -100,11 +115,15 @@ export const sendTelegramMessage = async (
   }
 
   try {
-    const response = await callTelegramApi('sendMessage', {
-      chat_id: chatId,
-      text: safeText,
-      disable_web_page_preview: true,
-    });
+    const response = await callTelegramApi(
+      'sendMessage',
+      {
+        chat_id: chatId,
+        text: safeText,
+        disable_web_page_preview: true,
+      },
+      token
+    );
 
     if (!response.ok) {
       console.warn('[TELEGRAM LOG] sendMessage failed:', response.description);

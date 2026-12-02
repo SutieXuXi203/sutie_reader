@@ -29,6 +29,7 @@ import {
   Tag,
   Languages,
   Share2,
+  Heart,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -131,3 +132,4 @@ export const AnimatedPlus = (props: Omit<AnimateIconProps, 'icon'>) => <AnimateI
 export const AnimatedTag = (props: Omit<AnimateIconProps, 'icon'>) => <AnimateIcon icon={Tag} animation="scale" {...props} />;
 export const AnimatedLanguages = (props: Omit<AnimateIconProps, 'icon'>) => <AnimateIcon icon={Languages} animation="scale" {...props} />;
 export const AnimatedShare = (props: Omit<AnimateIconProps, 'icon'>) => <AnimateIcon icon={Share2} animation="scale" {...props} />;
+export const AnimatedHeart = (props: Omit<AnimateIconProps, 'icon'>) => <AnimateIcon icon={Heart} animation="pulse" {...props} />;

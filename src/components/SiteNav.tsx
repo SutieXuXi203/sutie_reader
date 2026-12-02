@@ -10,6 +10,7 @@ import {
   AnimatedMail,
   AnimatedNewspaper,
   AnimatedHome,
+  AnimatedHeart,
   AnimateIcon,
 } from '@/components/animate-ui/icons/AnimateIcon';
 import { X, Menu } from 'lucide-react';
@@ -98,6 +99,12 @@ export function SiteNav() {
               className={`text-xs font-bold tracking-wide uppercase transition-colors hover:text-primary ${pathname === '/contact' ? 'text-primary' : 'text-muted-foreground'}`}
             >
               Liên hệ
+            </Link>
+            <Link 
+              href="/donate" 
+              className={`text-xs font-bold tracking-wide uppercase transition-colors hover:text-primary ${pathname === '/donate' ? 'text-primary' : 'text-muted-foreground'}`}
+            >
+              Donate
             </Link>
           </nav>
 
@@ -218,6 +225,15 @@ export function SiteNav() {
             >
               <AnimatedMail className="w-4 h-4" />
               <span>Liên hệ</span>
+            </Link>
+
+            <Link 
+              href="/donate"
+              onClick={() => setIsMobileMenuOpen(false)}
+              className={`flex items-center gap-3 px-4 py-3 rounded-[8px] text-sm font-bold border ${pathname === '/donate' ? 'border-primary bg-secondary/30 text-primary' : 'border-border bg-card text-foreground'}`}
+            >
+              <AnimatedHeart className="w-4 h-4" />
+              <span>Donate</span>
             </Link>
           </nav>
         </div>

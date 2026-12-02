@@ -19,6 +19,9 @@ export function Footer() {
           <Link href="/contact" className="hover:text-primary transition-colors font-semibold">
             Liên hệ
           </Link>
+          <Link href="/donate" className="hover:text-primary transition-colors font-semibold">
+            Donate
+          </Link>
         </div>
       </div>
     </footer>

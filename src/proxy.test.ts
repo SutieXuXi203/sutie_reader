@@ -53,8 +53,8 @@ describe('proxy.ts (cổng PIN và trang quản trị) — chạy mã thật', (
     assert.ok(isRedirectTo(res, '/unlock'));
   });
 
-  it('/posts/*, /, /contact là trang công khai có chủ đích (không bị cổng PIN)', async () => {
-    for (const path of ['/', '/posts/abc', '/contact']) {
+  it('/posts/*, /, /contact, /donate là trang công khai có chủ đích (không bị cổng PIN)', async () => {
+    for (const path of ['/', '/posts/abc', '/contact', '/donate']) {
       const res = await proxy(request(path));
       assert.equal(res.status, 200, `${path} phải đi qua`);
     }

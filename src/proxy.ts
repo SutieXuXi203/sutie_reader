@@ -7,7 +7,7 @@ const STATIC_FILE_PATTERN =
 
 /**
  * Các trang CÔNG KHAI có chủ đích, không bị chặn bởi mã PIN toàn site:
- * trang chủ, trang đọc truyện (/posts, cần để chia sẻ link và xem trước OG), trang liên hệ và trang nhập PIN.
+ * trang chủ, trang đọc truyện (/posts, cần để chia sẻ link và xem trước OG), trang liên hệ, trang donate và trang nhập PIN.
  * Quyền đọc từng truyện/chương vẫn được kiểm tra ở tầng server (permissions.ts).
  */
 function isPublicPath(pathname: string): boolean {
@@ -15,7 +15,8 @@ function isPublicPath(pathname: string): boolean {
     pathname === '/' ||
     pathname.startsWith('/unlock') ||
     pathname.startsWith('/posts') ||
-    pathname.startsWith('/contact')
+    pathname.startsWith('/contact') ||
+    pathname.startsWith('/donate')
   );
 }
 
