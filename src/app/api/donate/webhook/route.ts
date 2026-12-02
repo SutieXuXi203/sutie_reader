@@ -12,6 +12,7 @@ import {
   verifyDonateWebhookSecret,
 } from '@/lib/donateWebhook';
 import { Donation } from '@/models/Donation';
+import { DonationInvoice } from '@/models/DonationInvoice';
 
 export const dynamic = 'force-dynamic';
 
@@ -68,6 +69,7 @@ export async function POST(request: NextRequest) {
     if (parsedNotification.kind === 'ignored') {
       return NextResponse.json({
         ok: true,
+        success: true,
         ignored: true,
         reason: parsedNotification.reason,
       });
@@ -79,6 +81,7 @@ export async function POST(request: NextRequest) {
         dedupeHash: parsedNotification.dedupeHash,
         amount: parsedNotification.amount,
         note: parsedNotification.note,
+        description: parsedNotification.description,
         matchedKeyword: parsedNotification.matchedKeyword,
         gateway: parsedNotification.gateway,
         accountNumber: parsedNotification.accountNumber,
@@ -89,12 +92,59 @@ export async function POST(request: NextRequest) {
     } catch (err) {
       const code = (err as { code?: number }).code;
       if (code === 11000) {
-        return NextResponse.json({ ok: true, duplicate: true });
+        return NextResponse.json({ ok: true, success: true, duplicate: true });
       }
       throw err;
     }
 
-    const telegramText = formatDonateTelegramMessage(parsedNotification);
+    let matchedInvoice = null as {
+      code: string;
+      donorName: string;
+      donorMessage: string;
+    } | null;
+
+    if (parsedNotification.invoiceCode) {
+      const updated = await DonationInvoice.findOneAndUpdate(
+        { code: parsedNotification.invoiceCode, status: 'pending' },
+        {
+          $set: {
+            status: 'paid',
+            paidAmount: parsedNotification.amount,
+            paidAt: new Date(),
+            donationId: createdDonation._id,
+          },
+        },
+        { new: true }
+      )
+        .select('code donorName donorMessage')
+        .lean();
+
+      matchedInvoice =
+        updated ||
+        (await DonationInvoice.findOne({ code: parsedNotification.invoiceCode })
+          .select('code donorName donorMessage')
+          .lean());
+
+      if (matchedInvoice) {
+        await Donation.updateOne(
+          { _id: createdDonation._id },
+          {
+            $set: {
+              invoiceCode: matchedInvoice.code,
+              donorName: matchedInvoice.donorName,
+              donorMessage: matchedInvoice.donorMessage,
+            },
+          }
+        ).catch(() => {});
+      }
+    }
+
+    const telegramText = formatDonateTelegramMessage({
+      ...parsedNotification,
+      invoiceCode: matchedInvoice?.code ?? parsedNotification.invoiceCode,
+      donorName: matchedInvoice?.donorName,
+      donorMessage: matchedInvoice?.donorMessage,
+    });
     const tgResult = await sendTelegramMessage(telegramText);
     if (tgResult.success) {
       await Donation.updateOne(
@@ -107,6 +157,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       ok: true,
+      success: true,
       id: createdDonation._id.toString(),
       amount: parsedNotification.amount,
       matchedKeyword: parsedNotification.matchedKeyword,

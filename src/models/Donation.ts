@@ -6,6 +6,10 @@ export interface IDonation extends Document {
   dedupeHash: string;
   amount: number;
   note: string;
+  description?: string;
+  invoiceCode?: string;
+  donorName?: string;
+  donorMessage?: string;
   matchedKeyword: boolean;
   gateway: string;
   accountNumber: string;
@@ -33,6 +37,27 @@ const DonationSchema = new Schema<IDonation>(
       type: String,
       default: '',
       maxlength: 300,
+    },
+    description: {
+      type: String,
+      default: '',
+      maxlength: 400,
+    },
+    invoiceCode: {
+      type: String,
+      default: '',
+      maxlength: 16,
+      index: true,
+    },
+    donorName: {
+      type: String,
+      default: '',
+      maxlength: 80,
+    },
+    donorMessage: {
+      type: String,
+      default: '',
+      maxlength: 160,
     },
     matchedKeyword: {
       type: Boolean,

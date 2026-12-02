@@ -186,7 +186,8 @@ describe('donateWebhook — xác thực secret, phân tích BIDV OTT/SMS và đ�
       transactionDate: '2026-12-02 14:55:00',
       accountNumber: '2154001231',
       subAccount: '96247GHX7B',
-      content: 'Ung Ho Sutie',
+      content: '159788875226 0343064599 ST7K9P2M Ung Ho Sutie',
+      description: 'NGUYEN VAN A chuyen tien ST7K9P2M Ung Ho Sutie',
       transferType: 'in',
       transferAmount: 50_000,
       accumulated: 19_077_000,
@@ -198,9 +199,19 @@ describe('donateWebhook — xác thực secret, phân tích BIDV OTT/SMS và đ�
       assert.equal(sepayIncoming.amount, 50_000);
       assert.equal(sepayIncoming.source, 'sepay');
       assert.equal(sepayIncoming.accountNumber, '96247GHX7B');
+      assert.equal(sepayIncoming.invoiceCode, 'ST7K9P2M');
+      assert.equal(sepayIncoming.description, 'NGUYEN VAN A chuyen tien ST7K9P2M Ung Ho Sutie');
       assert.equal(sepayIncoming.matchedKeyword, true);
-      const msg = formatDonateTelegramMessage(sepayIncoming);
+      const msg = formatDonateTelegramMessage({
+        ...sepayIncoming,
+        donorName: 'Minh',
+        donorMessage: 'Chúc nhóm khỏe',
+      });
+      assert.ok(msg.includes('Người ủng hộ: Minh'));
+      assert.ok(msg.includes('Lời nhắn: Chúc nhóm khỏe'));
+      assert.ok(msg.includes('Mã hóa đơn: ST7K9P2M'));
       assert.ok(msg.includes('SePay Webhook'));
+      assert.ok(msg.includes('Chi tiết NH: NGUYEN VAN A chuyen tien ST7K9P2M Ung Ho Sutie'));
       assert.ok(!msg.includes('19,077,000'));
     }
 

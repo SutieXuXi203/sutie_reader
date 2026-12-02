@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { safeEqual } from './password';
 import { getVietnamTimeString } from './telegramLogger';
 import { normalizeSearchText } from './utils';
+import { extractInvoiceCode } from './donateInvoice';
 
 export type DonationWebhookSource = 'macrodroid' | 'tasker' | 'sepay' | 'webhook';
 
@@ -11,6 +12,8 @@ export interface DonateWebhookPayloadInput {
   text?: unknown;
   message?: unknown;
   content?: unknown;
+  description?: unknown;
+  code?: unknown;
   amount?: unknown;
   transferAmount?: unknown;
   accountNumber?: unknown;
@@ -29,6 +32,8 @@ export type ParsedDonateNotification =
       kind: 'donation';
       amount: number;
       note: string;
+      description: string;
+      invoiceCode: string | null;
       matchedKeyword: boolean;
       gateway: string;
       accountNumber: string;
@@ -222,6 +227,13 @@ export function parseBidvNotification(
     ? stripBalanceSegment(explicitContent)
     : extractNoteFromNotification(combinedText);
 
+  const rawDescription = cleanText(input.description, 400);
+  const cleanedDescription = rawDescription ? stripBalanceSegment(rawDescription) : '';
+  const description =
+    cleanedDescription && normalizeSearchText(cleanedDescription) !== normalizeSearchText(note)
+      ? cleanedDescription
+      : '';
+
   const accountNumber =
     cleanText(input.subAccount, 32) ||
     cleanText(input.accountNumber, 32) ||
@@ -233,15 +245,21 @@ export function parseBidvNotification(
     cleanText(input.receivedAt, 64) ||
     extractTransactionTime(combinedText);
 
-  const explicitTxId =
+  const explicitCodeField = cleanText(input.code, 32);
+  const invoiceCode =
+    extractInvoiceCode(explicitCodeField) ||
+    extractInvoiceCode(note) ||
+    extractInvoiceCode(cleanedDescription);
+
+  const transactionId =
     cleanText(input.transactionId, 128) ||
     cleanText(input.referenceCode, 128) ||
     (typeof input.id === 'number' && Number.isFinite(input.id)
       ? String(input.id)
       : cleanText(input.id, 128));
   const timeBucket = transactionTimeText || String(Math.floor(nowMs / 15_000));
-  const dedupeRaw = explicitTxId
-    ? `tx:${gateway}:${explicitTxId}`
+  const dedupeRaw = transactionId
+    ? `tx:${gateway}:${transactionId}`
     : [gateway, accountNumber, amount, normalizeSearchText(note), timeBucket].join('|');
   const dedupeHash = crypto.createHash('sha256').update(dedupeRaw).digest('hex');
 
@@ -249,7 +267,9 @@ export function parseBidvNotification(
     kind: 'donation',
     amount,
     note,
-    matchedKeyword: isDonationKeywordMatched(note),
+    description,
+    invoiceCode,
+    matchedKeyword: Boolean(invoiceCode) || isDonationKeywordMatched(note || description),
     gateway,
     accountNumber,
     source,
@@ -301,6 +321,10 @@ export function formatDonateTelegramMessage(
   donation: {
     amount: number;
     note: string;
+    description?: string;
+    invoiceCode?: string | null;
+    donorName?: string;
+    donorMessage?: string;
     matchedKeyword: boolean;
     gateway: string;
     accountNumber: string;
@@ -327,13 +351,23 @@ export function formatDonateTelegramMessage(
           ? 'SePay Webhook'
           : 'Webhook';
 
-  const lines = [
-    header,
-    `Ngân hàng: ${accountLabel}`,
-    `Nội dung: ${donation.note || '(Không có nội dung)'}`,
-    `Thời gian: ${donation.transactionTimeText || getVietnamTimeString(date)}`,
-    `Nguồn: ${sourceLabel}`,
-  ];
+  const lines = [header];
+  if (donation.donorName) {
+    lines.push(`Người ủng hộ: ${donation.donorName}`);
+  }
+  if (donation.donorMessage) {
+    lines.push(`Lời nhắn: ${donation.donorMessage}`);
+  }
+  if (donation.invoiceCode) {
+    lines.push(`Mã hóa đơn: ${donation.invoiceCode}`);
+  }
+  lines.push(`Ngân hàng: ${accountLabel}`);
+  lines.push(`Nội dung CK: ${donation.note || '(Không có nội dung)'}`);
+  if (donation.description && donation.description !== donation.note) {
+    lines.push(`Chi tiết NH: ${donation.description}`);
+  }
+  lines.push(`Thời gian: ${donation.transactionTimeText || getVietnamTimeString(date)}`);
+  lines.push(`Nguồn: ${sourceLabel}`);
 
   return lines.join('\n');
 }
