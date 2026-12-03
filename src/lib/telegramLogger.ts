@@ -225,13 +225,24 @@ interface ThrottledErrorRecord {
   lastSent: number;
   count: number;
 }
+const MAX_THROTTLE_ENTRIES = 2_000;
 const errorThrottles = new Map<string, ThrottledErrorRecord>();
 
-const isThrottled = (key: string, cooldownMs = 30_000): boolean => {
+export const isThrottled = (key: string, cooldownMs = 30_000): boolean => {
   const now = Date.now();
   const record = errorThrottles.get(key);
 
   if (!record || now - record.lastSent > cooldownMs) {
+    if (errorThrottles.size >= MAX_THROTTLE_ENTRIES) {
+      for (const [k, v] of errorThrottles.entries()) {
+        if (now - v.lastSent > 120_000) errorThrottles.delete(k);
+      }
+      while (errorThrottles.size >= MAX_THROTTLE_ENTRIES) {
+        const oldest = errorThrottles.keys().next().value;
+        if (oldest === undefined) break;
+        errorThrottles.delete(oldest);
+      }
+    }
     errorThrottles.set(key, { lastSent: now, count: 1 });
     return false;
   }

@@ -23,7 +23,7 @@ export async function POST(request: Request) {
         httpOnly: true,
         secure: process.env.NODE_ENV === 'production',
         sameSite: 'lax',
-        maxAge: 60 * 60 * 24 * 30, // 30 ngày
+        maxAge: 60 * 60 * 24 * 7, // 7 ngày
       });
 
       void logApiAction({
@@ -32,7 +32,7 @@ export async function POST(request: Request) {
         request,
         details: {
           'Client IP': ip,
-          'Thời hạn cookie': '30 ngày',
+          'Thời hạn cookie': '7 ngày',
         },
         level: 'info',
       });

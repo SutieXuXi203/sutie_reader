@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   authorizeGuestImage,
+  authorizeReaderImage,
   authorizeThumbnailImage,
   locateImageInPost,
   type ImageOwnerPost,
@@ -155,6 +156,32 @@ describe('authorizeThumbnailImage — chống vượt DRM qua ?thumb=1 cho cả 
   it('admin được phép xem thumbnail mọi ảnh thuộc bài viết (phục vụ màn hình quản trị)', () => {
     assert.equal(authorizeThumbnailImage(admin, publicPost, 'PUBLICPAGE002'), true);
     assert.equal(authorizeThumbnailImage(admin, null, 'PUBLICPAGE002'), false);
+  });
+});
+
+describe('authorizeReaderImage — kiểm soát quyền đọc ảnh đầy đủ cho cả role user', () => {
+  it('user thường được đọc ảnh truyện restricted/inherit nhưng bị chặn ở chương đặt restricted riêng', () => {
+    const postWithLockedChapter: ImageOwnerPost = {
+      accessType: 'restricted',
+      sharedWith: [],
+      chapters: [
+        { chapterNumber: 1, accessType: 'inherit', images: [url('USERINHERIT01')] },
+        { chapterNumber: 2, accessType: 'restricted', sharedWith: [], images: [url('USERRESTRICT2')] },
+        {
+          chapterNumber: 3,
+          accessType: 'restricted',
+          sharedWith: [{ email: member.email, role: 'viewer' }],
+          images: [url('USERSHARED003')],
+        },
+      ],
+    };
+
+    assert.equal(authorizeReaderImage(member, postWithLockedChapter, 'USERINHERIT01', { thumb: false }), true);
+    assert.equal(authorizeReaderImage(member, postWithLockedChapter, 'USERRESTRICT2', { thumb: false }), false);
+    assert.equal(authorizeReaderImage(member, postWithLockedChapter, 'USERSHARED003', { thumb: false }), true);
+    // Ảnh lạ không thuộc bài viết -> từ chối
+    assert.equal(authorizeReaderImage(member, postWithLockedChapter, 'ARBITRARYFILE', { thumb: false }), false);
+    assert.equal(authorizeReaderImage(member, null, 'USERINHERIT01', { thumb: false }), false);
   });
 });
 

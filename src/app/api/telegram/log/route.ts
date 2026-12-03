@@ -1,14 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { logApiError, logApiAction } from '@/lib/telegramLogger';
+import { logApiError, logApiAction, isThrottled } from '@/lib/telegramLogger';
 import { getAuthUser } from '@/lib/auth';
 import { checkRateLimit } from '@/lib/memoryRateLimit';
 import { getClientIp } from '@/lib/clientIp';
 
 const MAX_BODY_BYTES = 8 * 1024;
 
-function clean(value: unknown, maxLength: number): string {
+function cleanSingleLine(value: unknown, maxLength: number): string {
   if (typeof value !== 'string') return '';
-  return value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').slice(0, maxLength);
+  return value.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, maxLength);
+}
+
+function cleanStack(value: unknown, maxLength: number): string {
+  if (typeof value !== 'string') return '';
+  return value.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').slice(0, maxLength);
 }
 
 function cleanMetadata(value: unknown): Record<string, string | number | boolean> {
@@ -16,8 +21,10 @@ function cleanMetadata(value: unknown): Record<string, string | number | boolean
 
   const result: Record<string, string | number | boolean> = {};
   for (const [key, entry] of Object.entries(value as Record<string, unknown>).slice(0, 10)) {
-    if (typeof entry === 'string') result[clean(key, 40)] = clean(entry, 200);
-    else if (typeof entry === 'number' || typeof entry === 'boolean') result[clean(key, 40)] = entry;
+    const safeKey = cleanSingleLine(key, 40);
+    if (!safeKey) continue;
+    if (typeof entry === 'string') result[safeKey] = cleanSingleLine(entry, 200);
+    else if (typeof entry === 'number' || typeof entry === 'boolean') result[safeKey] = entry;
   }
   return result;
 }
@@ -56,9 +63,9 @@ export async function POST(request: NextRequest) {
     }
 
     const type = body.type === 'error' || body.type === undefined ? 'error' : 'info';
-    const message = clean(body.message, 300);
-    const moduleName = clean(body.module, 60) || 'Client-Side';
-    const stack = clean(body.stack, 1500);
+    const message = cleanSingleLine(body.message, 300);
+    const moduleName = cleanSingleLine(body.module, 60) || 'Client-Side';
+    const stack = cleanStack(body.stack, 1500);
     const metadata = cleanMetadata(body.metadata);
 
     if (type === 'error') {
@@ -73,11 +80,11 @@ export async function POST(request: NextRequest) {
         user,
         metadata: {
           ...metadata,
-          userAgent: clean(request.headers.get('user-agent'), 200),
+          userAgent: cleanSingleLine(request.headers.get('user-agent'), 200),
         },
         statusCode: 500,
       });
-    } else {
+    } else if (!isThrottled(`client-info:${user?.id ?? ip}:${moduleName}`, 10_000)) {
       void logApiAction({
         module: `[CLIENT] ${moduleName}`,
         action: message || 'Sự kiện người dùng',

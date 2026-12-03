@@ -25,6 +25,17 @@ export async function POST(request: NextRequest) {
         }
         const { email, password, name, avatar } = parseResult.data;
         const normalizedEmail = email.toLowerCase().trim();
+
+        // Chống spam đăng ký & chống dò email đặc quyền: đếm lượt nguyên tử theo IP trước khi kiểm tra email
+        const ip = getClientIp(request.headers);
+        const registerAttempt = await consumeAttempt(`register:${ip}`);
+        if (!registerAttempt.allowed) {
+            return NextResponse.json(
+                { error: `Bạn đã thực hiện đăng ký quá nhiều lần. Vui lòng thử lại sau ${registerAttempt.retryAfterMinutes} phút.` },
+                { status: 429 }
+            );
+        }
+
         const rootAdminEmail = (process.env.ADMIN_USERNAME || '').toLowerCase().trim();
         const testUserEmail = (process.env.TEST_USERNAME || '').toLowerCase().trim();
 
@@ -44,16 +55,6 @@ export async function POST(request: NextRequest) {
 
         if (!normalizedEmail.endsWith('@gmail.com')) {
             return NextResponse.json({ error: 'Vui lòng sử dụng tài khoản Gmail hợp lệ' }, { status: 400 });
-        }
-
-        // Chống spam đăng ký gửi mail hàng loạt: đếm lượt nguyên tử theo IP (tối đa 5 lượt / 15 phút)
-        const ip = getClientIp(request.headers);
-        const registerAttempt = await consumeAttempt(`register:${ip}`);
-        if (!registerAttempt.allowed) {
-            return NextResponse.json(
-                { error: `Bạn đã thực hiện đăng ký quá nhiều lần. Vui lòng thử lại sau ${registerAttempt.retryAfterMinutes} phút.` },
-                { status: 429 }
-            );
         }
 
         // Chống spam hộp thư mục tiêu qua nhiều IP: tối đa 3 lượt / 15 phút cho mỗi email

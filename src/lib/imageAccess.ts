@@ -73,10 +73,11 @@ export function authorizeThumbnailImage(
 }
 
 /**
- * Quyết định tài khoản `guest` có được xem ảnh hay không.
+ * Quyết định tài khoản non-admin (`guest` hoặc `user`) có được xem ảnh hay không.
  * - Ảnh bắt buộc phải thuộc bài đã chọn (không tin `pid` từ client): nếu không tìm thấy thì từ chối.
  * - Khi xin thumbnail (`thumb: true`): ủy quyền cho `authorizeThumbnailImage` (chỉ cho phép ảnh bìa hợp lệ).
- * - Khi đọc ảnh thường: kiểm quyền theo chương nếu ảnh thuộc chương, ngược lại kiểm quyền xem bài.
+ * - Khi đọc ảnh thường: kiểm quyền theo chương nếu ảnh thuộc chương (`canViewChapter` chặn chương `restricted` với cả `user`),
+ *   ngược lại kiểm quyền xem bài (`canViewPost`).
  */
 export function authorizeGuestImage(
   user: AuthUserContext,
@@ -99,3 +100,6 @@ export function authorizeGuestImage(
 
   return canViewPost(user, post).allowed;
 }
+
+/** Alias ngữ nghĩa rõ ràng cho mọi tài khoản không phải admin (`guest` và `user`). */
+export const authorizeReaderImage = authorizeGuestImage;

@@ -43,25 +43,26 @@ export async function POST(request: NextRequest) {
         }
         const { name, email, message } = parseResult.data;
 
-        const safeSenderName = name.replace(/[\r\n"']/g, ' ').trim() || 'Người dùng';
+        const safeSenderName = name.replace(/[\r\n"'\\]/g, ' ').trim() || 'Người dùng';
         const safeSubjectName = name.replace(/[\r\n]/g, ' ').trim() || 'Người dùng';
 
         const recipient = process.env.CONTACT_TO_EMAIL || process.env.EMAIL_USER;
-        if (!recipient) {
+        const senderAccount = process.env.EMAIL_USER;
+        if (!recipient || !senderAccount) {
             throw new Error('CONTACT_TO_EMAIL / EMAIL_USER is not configured');
         }
 
         const transporter = nodemailer.createTransport({
             service: 'gmail',
             auth: {
-                user: process.env.EMAIL_USER,
+                user: senderAccount,
                 pass: process.env.EMAIL_PASS,
             },
             disableFileAccess: true,
             disableUrlAccess: true,
         });
         const mailOptions = {
-            from: `"${safeSenderName}" <${email}>`,
+            from: `"${safeSenderName}" <${senderAccount}>`,
             to: recipient,
             replyTo: email,
             subject: `[Lubu] Tin nhắn liên hệ từ ${safeSubjectName}`,

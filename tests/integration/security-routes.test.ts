@@ -270,6 +270,34 @@ describe('Tích hợp: route handler thật + MongoDB', { skip }, () => {
       assert.equal((await getImage('RESTRICTEDIMG1', `?pid=${ids.pub}`)).status, 403);
     });
 
+    it('role user vẫn bị chặn 403 khi gọi /api/image cho chương restricted không được share hoặc file Drive ngoài bài', async () => {
+      const { User } = await import('@/models/User');
+      const { Post } = await import('@/models/Post');
+      const member = await User.create({
+        email: 'member-sec@gmail.com',
+        password: 'xxxxxx',
+        name: 'Member',
+        role: 'user',
+        isVerified: true,
+      });
+      const memberToken = await tokenFor(member);
+      const chapLockedPost = await Post.create({
+        title: 'User Restricted Chap',
+        accessType: 'restricted',
+        chapters: [
+          { title: 'c1', chapterNumber: 1, accessType: 'inherit', images: [img('MEMBEROPEN0001')] },
+          { title: 'c2', chapterNumber: 2, accessType: 'restricted', sharedWith: [], images: [img('MEMBERLOCKED02')] },
+        ],
+      });
+      const postId = String(chapLockedPost._id);
+
+      clearAccessCache();
+      assert.equal((await getImage('MEMBEROPEN0001', `?pid=${postId}`, memberToken)).status, 200);
+      assert.equal((await getImage('MEMBERLOCKED02', `?pid=${postId}`, memberToken)).status, 403);
+      assert.equal((await getImage('MEMBERLOCKED02', '', memberToken)).status, 403);
+      assert.equal((await getImage('ORPHANDRIVE01', '', memberToken)).status, 403);
+    });
+
     it('thumb=1 không còn bỏ qua kiểm quyền', async () => {
       clearAccessCache();
       assert.equal((await getImage('RESTRICTEDIMG1', '?thumb=1')).status, 403);

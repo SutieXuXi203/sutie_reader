@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { jwtVerify } from 'jose';
+import { verifySiteAccessTokenValue } from '@/lib/siteAccessToken';
 
 const STATIC_FILE_PATTERN =
   /\.(?:png|jpe?g|gif|webp|avif|svg|ico|css|js|mjs|map|txt|xml|json|webmanifest|woff2?|ttf|otf|eot|mp4|webm|mp3)$/i;
@@ -84,19 +85,11 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // Chỉ chấp nhận JWT có chữ ký hợp lệ, scope `site_unlock`. Tuyệt đối không so sánh cookie với chính mã PIN:
-  // cách đó cho phép dò PIN không giới hạn số lần (không đi qua bộ đếm khóa brute-force).
+  // Chỉ chấp nhận JWT có chữ ký hợp lệ, scope `site_unlock` và khớp phiên bản UNLOCK_PIN hiện tại.
+  // Tuyệt đối không so sánh cookie với chính mã PIN (tránh dò PIN không đi qua bộ đếm khóa brute-force).
   const cookie = request.cookies.get(ACCESS_COOKIE_NAME);
-  if (cookie?.value) {
-    try {
-      const secret = new TextEncoder().encode(process.env.JWT_SECRET || '');
-      const { payload } = await jwtVerify(cookie.value, secret);
-      if (payload.scope === 'site_unlock') {
-        return NextResponse.next();
-      }
-    } catch {
-      // Cookie không hợp lệ -> chuyển sang trang nhập PIN
-    }
+  if (cookie?.value && (await verifySiteAccessTokenValue(cookie.value, { pin: SECRET_TOKEN }))) {
+    return NextResponse.next();
   }
 
   const unlockUrl = new URL('/unlock', request.url);

@@ -41,13 +41,26 @@ export async function POST(request: NextRequest) {
         }
         const { postId, chapterIndex = 0, currentPage, totalPages } = jsonBody;
         const { ObjectId } = await import('mongodb');
-        if (!postId || !ObjectId.isValid(postId) || currentPage === undefined || totalPages === undefined) {
+        if (
+            !postId ||
+            typeof postId !== 'string' ||
+            !ObjectId.isValid(postId) ||
+            typeof currentPage !== 'number' ||
+            !Number.isInteger(currentPage) ||
+            currentPage < 0 ||
+            currentPage > 100_000 ||
+            typeof totalPages !== 'number' ||
+            !Number.isInteger(totalPages) ||
+            totalPages < 0 ||
+            totalPages > 100_000 ||
+            typeof chapterIndex !== 'number' ||
+            !Number.isInteger(chapterIndex) ||
+            chapterIndex < 0 ||
+            chapterIndex > 10_000
+        ) {
             return NextResponse.json({ error: 'Missing or invalid required fields' }, { status: 400 });
         }
-        const normalizedChapterIndex =
-            typeof chapterIndex === 'number' && Number.isFinite(chapterIndex) && chapterIndex >= 0
-                ? Math.floor(chapterIndex)
-                : 0;
+        const normalizedChapterIndex = chapterIndex;
         await connectDB();
         const { Post } = await import('@/models/Post');
         const post = await Post.findById(postId).select('accessType sharedWith chapters').lean();
@@ -58,9 +71,13 @@ export async function POST(request: NextRequest) {
         if (!decision.allowed) {
             return NextResponse.json({ error: decision.message || 'Forbidden' }, { status: 403 });
         }
-        if (Array.isArray(post.chapters) && post.chapters[normalizedChapterIndex]) {
+        if (Array.isArray(post.chapters) && post.chapters.length > 0) {
+            const targetChapter = post.chapters[normalizedChapterIndex];
+            if (!targetChapter) {
+                return NextResponse.json({ error: 'Invalid chapter index' }, { status: 400 });
+            }
             const { canViewChapter } = await import('@/lib/permissions');
-            const chapDecision = canViewChapter(user, post as PostContext, post.chapters[normalizedChapterIndex] as ChapterContext);
+            const chapDecision = canViewChapter(user, post as PostContext, targetChapter as ChapterContext);
             if (!chapDecision.allowed) {
                 return NextResponse.json({ error: chapDecision.message || 'Forbidden' }, { status: 403 });
             }

@@ -7,6 +7,7 @@ import { createSignedWorkerImageUrl } from '@/lib/image-signing';
 import { checkRateLimit } from '@/lib/memoryRateLimit';
 import { getClientIp } from '@/lib/clientIp';
 import { pickPublicCoverUrl } from '@/lib/ogCover';
+import { getOrCreateScrambled } from '@/lib/scrambledImageCache';
 import sharp from 'sharp';
 
 export const runtime = 'nodejs';
@@ -14,6 +15,8 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
 
 const DRIVE_FILE_ID_PATTERN = /^[a-zA-Z0-9_-]{10,}$/;
+const MAX_OG_UPSTREAM_BYTES = 25 * 1024 * 1024;
+const OG_FETCH_TIMEOUT_MS = 15_000;
 
 function getWorkerBaseUrl(): string {
   return (
@@ -72,31 +75,48 @@ export async function GET(
       return NextResponse.json({ error: 'Cannot resolve cover image' }, { status: 404 });
     }
 
-    // Fetch ảnh từ Cloudflare Worker với signed URL (dùng system subject)
-    const signedUrl = createSignedWorkerImageUrl({
-      workerBaseUrl: getWorkerBaseUrl(),
-      fileId,
-      subject: 'og-image-bot',
+    const ogBuffer = await getOrCreateScrambled(`og:${postId}:${fileId}`, async () => {
+      // Fetch ảnh từ Cloudflare Worker với signed URL (dùng system subject)
+      const signedUrl = createSignedWorkerImageUrl({
+        workerBaseUrl: getWorkerBaseUrl(),
+        fileId,
+        subject: 'og-image-bot',
+      });
+
+      const upstream = await fetch(signedUrl, {
+        headers: {
+          Accept: 'image/webp,image/jpeg,image/*',
+          'X-Sutie-Image-Proxy': 'og-image',
+        },
+        cache: 'no-store',
+        signal: AbortSignal.timeout(OG_FETCH_TIMEOUT_MS),
+      });
+
+      if (!upstream.ok || !upstream.body) {
+        throw Object.assign(new Error('Failed to fetch cover image'), { status: 502 });
+      }
+
+      const upstreamType = (upstream.headers.get('content-type') || '').toLowerCase();
+      if (!upstreamType.startsWith('image/') || upstreamType.includes('svg')) {
+        throw Object.assign(new Error('Unsupported media type'), { status: 415 });
+      }
+
+      const declaredLength = Number(upstream.headers.get('content-length') || 0);
+      if (declaredLength > MAX_OG_UPSTREAM_BYTES) {
+        throw Object.assign(new Error('Image too large'), { status: 413 });
+      }
+
+      const rawBuffer = Buffer.from(await upstream.arrayBuffer());
+      if (rawBuffer.length > MAX_OG_UPSTREAM_BYTES) {
+        throw Object.assign(new Error('Image too large'), { status: 413 });
+      }
+
+      // Resize nhỏ cho OG: 600px width, WebP quality 75
+      return sharp(rawBuffer)
+        .resize({ width: 600, withoutEnlargement: true })
+        .webp({ quality: 75 })
+        .toBuffer();
     });
-
-    const upstream = await fetch(signedUrl, {
-      headers: {
-        'Accept': 'image/webp,image/jpeg,image/*',
-        'X-Sutie-Image-Proxy': 'og-image',
-      },
-      cache: 'no-store',
-    });
-
-    if (!upstream.ok || !upstream.body) {
-      return NextResponse.json({ error: 'Failed to fetch cover image' }, { status: 502 });
-    }
-
-    // Resize nhỏ cho OG: 600px width, WebP quality 75
-    const rawBuffer = Buffer.from(await upstream.arrayBuffer());
-    const ogBuffer = await sharp(rawBuffer)
-      .resize({ width: 600, withoutEnlargement: true })
-      .webp({ quality: 75 })
-      .toBuffer();
 
     return new NextResponse(new Uint8Array(ogBuffer), {
       status: 200,
@@ -107,6 +127,10 @@ export async function GET(
       },
     });
   } catch (err) {
+    const status = (err as { status?: number } | null)?.status;
+    if (status === 413 || status === 415 || status === 502) {
+      return NextResponse.json({ error: (err as Error).message }, { status });
+    }
     console.error('[og-image] Error:', err);
     return NextResponse.json({ error: 'Internal error' }, { status: 500 });
   }

@@ -8,7 +8,7 @@ import { deriveScrambleSeed, DEFAULT_SCRAMBLE_ROWS, DEFAULT_SCRAMBLE_COLS } from
 import { getApiCache, setApiCache } from '@/lib/api-cache';
 import { checkRateLimit } from '@/lib/memoryRateLimit';
 import { getClientIp } from '@/lib/clientIp';
-import { authorizeGuestImage, authorizeThumbnailImage, locateImageInPost, type ImageOwnerPost } from '@/lib/imageAccess';
+import { authorizeReaderImage, locateImageInPost, type ImageOwnerPost } from '@/lib/imageAccess';
 import { connectDB } from '@/lib/db';
 import { Post } from '@/models/Post';
 import { logApiError } from '@/lib/telegramLogger';
@@ -178,6 +178,39 @@ async function fetchUpstreamImage(fileId: string, subject: string, signal: Abort
   return { upstream, upstreamType };
 }
 
+/** Đọc body theo stream và dừng ngay khi vượt `maxBytes` (tránh cấp phát RAM lớn nếu thiếu Content-Length). */
+async function readResponseBufferWithLimit(response: Response, maxBytes: number): Promise<Buffer> {
+  if (!response.body) {
+    const buf = Buffer.from(await response.arrayBuffer());
+    if (buf.length > maxBytes) {
+      throw new ImageRouteError('Image too large', 413);
+    }
+    return buf;
+  }
+
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new ImageRouteError('Image too large', 413);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  return Buffer.concat(chunks, total);
+}
+
 /**
  * Tải trọn ảnh gốc về RAM, tự thử lại khi gặp lỗi mạng thoáng qua (`fetch failed`, `terminated`, timeout, 429/5xx).
  * Mỗi lần thử có timeout riêng bao cả bước kết nối lẫn bước đọc body, nên socket treo cũng không giữ request quá lâu.
@@ -192,10 +225,7 @@ async function fetchUpstreamBuffer(fileId: string, subject: string) {
         const signal = AbortSignal.timeout(timeoutMs);
         const { upstream, upstreamType } = await fetchUpstreamImage(fileId, subject, signal);
 
-        const rawBuffer = Buffer.from(await upstream.arrayBuffer());
-        if (rawBuffer.length > MAX_UPSTREAM_BYTES) {
-          throw new ImageRouteError('Image too large', 413);
-        }
+        const rawBuffer = await readResponseBufferWithLimit(upstream, MAX_UPSTREAM_BYTES);
         return { rawBuffer, upstreamType };
       },
       {
@@ -267,11 +297,10 @@ export async function GET(
   const isThumb =
     request.nextUrl.searchParams.get('thumb') === '1' || request.nextUrl.searchParams.get('type') === 'thumb';
 
-  // Chống IDOR/BOLA và chống vượt DRM qua ?thumb=1:
-  // - Tài khoản `guest`: luôn kiểm tra quyền xem truyện/chương cho mọi ảnh.
-  // - Mọi tài khoản không phải `admin` (cả `user` lẫn `guest`) khi xin `?thumb=1`:
-  //   chỉ được phục vụ thumbnail không xáo trộn nếu đó là ảnh bìa của truyện/chương mà họ có quyền xem.
-  if (user.role === 'guest' || (isThumb && !isAdmin)) {
+  // Chống IDOR/BOLA và chống vượt DRM qua ?thumb=1 cho mọi tài khoản không phải admin (cả `user` lẫn `guest`):
+  // - Không phải admin luôn phải chứng minh ảnh thuộc bài/chương mà họ có quyền xem (`canViewChapter` chặn chương `restricted` với cả `user`).
+  // - Khi xin `?thumb=1`: chỉ phục vụ thumbnail không xáo trộn nếu đó đúng là ảnh bìa của truyện/chương hợp lệ.
+  if (!isAdmin) {
     const accessCacheKey = `img_access:${user.id}:${user.role}:${id}:${isThumb ? 't' : 'f'}`;
 
     let isAllowed = await getApiCache<boolean>(accessCacheKey);
@@ -280,9 +309,7 @@ export async function GET(
         await connectDB();
         const posts = await findOwnerPosts(id, request.nextUrl.searchParams.get('pid'));
         isAllowed = posts.some((post) =>
-          user.role === 'guest'
-            ? authorizeGuestImage(user, post, id, { thumb: isThumb })
-            : authorizeThumbnailImage(user, post, id)
+          authorizeReaderImage(user, post, id, { thumb: isThumb })
         );
         await setApiCache(accessCacheKey, isAllowed, ACCESS_CACHE_TTL_MS);
       } catch (err) {

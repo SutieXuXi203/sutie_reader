@@ -109,10 +109,24 @@ export async function POST(request: NextRequest) {
           isVerified: true,
         });
         await user.save();
-      } else if (user.role !== 'admin' || !user.isVerified) {
-        user.role = 'admin';
-        user.isVerified = true;
-        await user.save();
+      } else {
+        let shouldSave = false;
+        if (user.role !== 'admin') {
+          user.role = 'admin';
+          shouldSave = true;
+        }
+        if (!user.isVerified) {
+          user.isVerified = true;
+          shouldSave = true;
+        }
+        const isDbPasswordMatch = await verifyPassword(password, user.password);
+        if (!isDbPasswordMatch) {
+          user.password = await hashPassword(password, 12);
+          shouldSave = true;
+        }
+        if (shouldSave) {
+          await user.save();
+        }
       }
     } else if (isTestInput) {
       isMatch = true;
@@ -146,6 +160,10 @@ export async function POST(request: NextRequest) {
           await user.save();
         }
       }
+    } else if ((isAdminAccount && Boolean(adminPassword)) || (isTestAccount && Boolean(testPassword))) {
+      // Khi mật khẩu cấu hình trong env đã xoay vòng, tuyệt đối không fallback xuống hash mật khẩu cũ trong DB
+      await verifyPassword(password, DUMMY_PASSWORD_HASH);
+      return failedPasswordResponse();
     } else {
       if (!user) {
         await verifyPassword(password, DUMMY_PASSWORD_HASH);

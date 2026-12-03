@@ -24,7 +24,7 @@ export async function unlockSiteAction(pin: string): Promise<{ success: boolean;
         httpOnly: true,
         secure: process.env.NODE_ENV === 'production',
         sameSite: 'lax',
-        maxAge: 60 * 60 * 24 * 30, // 30 ngày
+        maxAge: 60 * 60 * 24 * 7, // 7 ngày
       });
 
       void logApiAction({
@@ -32,7 +32,7 @@ export async function unlockSiteAction(pin: string): Promise<{ success: boolean;
         action: 'Mở khóa bảo vệ toàn site thành công',
         details: {
           'Client IP': ip,
-          'Thời hạn cookie': '30 ngày',
+          'Thời hạn cookie': '7 ngày',
         },
         level: 'info',
       });
@@ -57,8 +57,11 @@ export async function getCurrentUserAction() {
 export async function logoutAction(): Promise<{ success: boolean }> {
   try {
     const cookieStore = await cookies();
-    // Thu hồi token phía server (blacklist) chứ không chỉ xóa cookie: cookie bị sao chép sẽ không còn dùng được
-    await revokeToken(cookieStore.get('token')?.value);
+    // Thu hồi cả token phiên và site_access_token phía server (blacklist) chứ không chỉ xóa cookie
+    await Promise.all([
+      revokeToken(cookieStore.get('token')?.value),
+      revokeToken(cookieStore.get('site_access_token')?.value, 7 * 24 * 60 * 60),
+    ]);
     const clearOptions = {
       path: '/',
       maxAge: 0,

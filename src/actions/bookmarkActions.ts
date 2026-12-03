@@ -23,14 +23,27 @@ export async function saveBookmarkAction(input: SaveBookmarkInput) {
     }
 
     const { postId, chapterIndex = 0, currentPage, totalPages } = input;
-    if (!postId || !ObjectId.isValid(postId) || currentPage === undefined || totalPages === undefined) {
+    if (
+      !postId ||
+      typeof postId !== 'string' ||
+      !ObjectId.isValid(postId) ||
+      typeof currentPage !== 'number' ||
+      !Number.isInteger(currentPage) ||
+      currentPage < 0 ||
+      currentPage > 100_000 ||
+      typeof totalPages !== 'number' ||
+      !Number.isInteger(totalPages) ||
+      totalPages < 0 ||
+      totalPages > 100_000 ||
+      typeof chapterIndex !== 'number' ||
+      !Number.isInteger(chapterIndex) ||
+      chapterIndex < 0 ||
+      chapterIndex > 10_000
+    ) {
       return { success: false, error: 'Missing or invalid required fields' };
     }
 
-    const normalizedChapterIndex =
-      typeof chapterIndex === 'number' && Number.isFinite(chapterIndex) && chapterIndex >= 0
-        ? Math.floor(chapterIndex)
-        : 0;
+    const normalizedChapterIndex = chapterIndex;
 
     await connectDB();
     const post = await Post.findById(postId).select('accessType sharedWith chapters').lean();
@@ -43,8 +56,12 @@ export async function saveBookmarkAction(input: SaveBookmarkInput) {
       return { success: false, error: decision.message || 'Forbidden' };
     }
 
-    if (Array.isArray(post.chapters) && post.chapters[normalizedChapterIndex]) {
-      const chapDecision = canViewChapter(user, post as unknown as PostContext, post.chapters[normalizedChapterIndex] as unknown as ChapterContext);
+    if (Array.isArray(post.chapters) && post.chapters.length > 0) {
+      const targetChapter = post.chapters[normalizedChapterIndex];
+      if (!targetChapter) {
+        return { success: false, error: 'Invalid chapter index' };
+      }
+      const chapDecision = canViewChapter(user, post as unknown as PostContext, targetChapter as unknown as ChapterContext);
       if (!chapDecision.allowed) {
         return { success: false, error: chapDecision.message || 'Forbidden' };
       }

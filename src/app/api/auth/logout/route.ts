@@ -5,9 +5,11 @@ import { revokeToken } from '@/lib/server-auth';
 export async function POST(request: NextRequest) {
   try {
     const token = request.cookies.get('token')?.value;
-    if (token) {
-      await revokeToken(token);
-    }
+    const siteAccessToken = request.cookies.get('site_access_token')?.value;
+    await Promise.all([
+      token ? revokeToken(token) : Promise.resolve(),
+      siteAccessToken ? revokeToken(siteAccessToken, 7 * 24 * 60 * 60) : Promise.resolve(),
+    ]);
 
     const response = NextResponse.json({ message: 'Đăng xuất thành công' });
     const clearOptions = {

@@ -42,7 +42,7 @@ export async function DELETE(
         await User.findByIdAndDelete(id);
         // Dọn dữ liệu mồ côi của tài khoản đã xóa
         await Bookmark.deleteMany({ userId: id });
-        clearUserCache(id);
+        await clearUserCache(id);
         await invalidateApiCache('admin:users');
 
         // Ghi nhận log xóa tài khoản người dùng
@@ -118,7 +118,7 @@ export async function PATCH(
         const oldRole = targetUser.role;
         targetUser.role = role;
         await targetUser.save();
-        clearUserCache(id);
+        await clearUserCache(id);
         await invalidateApiCache('admin:users');
 
         // Ghi nhận log thay đổi vai trò người dùng

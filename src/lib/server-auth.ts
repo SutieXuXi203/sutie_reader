@@ -1,13 +1,14 @@
 import 'server-only';
 
 import { cookies } from 'next/headers';
-import { jwtVerify, SignJWT } from 'jose';
+import { jwtVerify } from 'jose';
 import { cache } from 'react';
 import { createHash } from 'node:crypto';
 import { connectDB } from '@/lib/db';
 import { User } from '@/models/User';
 import { redisGet, redisSet, redisDel, redisDelByPattern, redisSAdd, redisPopSet, getRedisClient } from './redis';
 import { revokeToken as revokeTokenInStore, isTokenRevoked, isTokenRevokedInDb } from './tokenBlacklist';
+import { createSiteAccessTokenValue, verifySiteAccessTokenValue } from './siteAccessToken';
 
 export { isTokenRevoked };
 
@@ -60,21 +61,14 @@ export function getUploadJwtSecret(): Uint8Array {
 }
 
 export async function createSiteAccessToken(): Promise<string> {
-  return new SignJWT({ scope: 'site_unlock' })
-    .setProtectedHeader({ alg: 'HS256' })
-    .setIssuedAt()
-    .setExpirationTime('30d')
-    .sign(getJwtSecret());
+  return createSiteAccessTokenValue();
 }
 
 export async function verifySiteAccessToken(token?: string | null): Promise<boolean> {
   if (!token) return false;
-  try {
-    const { payload } = await jwtVerify(token, getJwtSecret());
-    return payload.scope === 'site_unlock';
-  } catch {
-    return false;
-  }
+  if (!(await verifySiteAccessTokenValue(token))) return false;
+  if (await isTokenRevoked(token)) return false;
+  return true;
 }
 
 type LeanAuthUser = {
@@ -174,22 +168,42 @@ export const getCurrentUserFromToken = cache(async (token?: string | null): Prom
     return null;
   }
 
-  // L1: RAM Memory Cache
+  // L1: RAM Memory Cache (bỏ qua cache RAM đối với quyền admin khi Redis sẵn sàng để hạ quyền có hiệu lực tức thì trên mọi instance)
   const now = Date.now();
+  const hasRedis = Boolean(getRedisClient());
   const cached = userMemoryCache.get(token);
-  if (cached && cached.expiresAt > now) {
+  if (cached && cached.expiresAt > now && !(hasRedis && cached.user?.role === 'admin')) {
     return cached.user;
   }
 
-  // L2: Redis User Session Cache
+  // L2: Redis User Session Cache (kèm kiểm tra epoch chống read-through race khi clearUserCache vừa chạy)
   const tokenHash = hashToken(token);
   const sessionKey = `session:user:${tokenHash}`;
   const redisVal = await redisGet(sessionKey);
   if (redisVal !== null) {
     try {
-      const user = JSON.parse(redisVal) as AuthUser | null;
-      setUserCache(token, user, USER_CACHE_TTL_MS);
-      return user;
+      const parsed = JSON.parse(redisVal) as AuthUser | { user: AuthUser | null; cachedAt?: number } | null;
+      const isEnvelope = Boolean(parsed && typeof parsed === 'object' && 'user' in parsed);
+      const cachedUser = isEnvelope
+        ? (parsed as { user: AuthUser | null }).user
+        : (parsed as AuthUser | null);
+      const cachedAt = isEnvelope ? (parsed as { cachedAt?: number }).cachedAt ?? 0 : 0;
+
+      let staleByEpoch = false;
+      if (cachedUser?.id) {
+        const epochRaw = await redisGet(`session:epoch:${cachedUser.id}`);
+        const epochMs = epochRaw ? Number(epochRaw) : 0;
+        if (Number.isFinite(epochMs) && epochMs > 0 && cachedAt <= epochMs) {
+          staleByEpoch = true;
+        }
+      }
+
+      if (!staleByEpoch) {
+        if (!(hasRedis && cachedUser?.role === 'admin')) {
+          setUserCache(token, cachedUser, USER_CACHE_TTL_MS);
+        }
+        return cachedUser;
+      }
     } catch {
       // Bỏ qua lỗi parse và truy vấn tiếp DB
     }
@@ -199,6 +213,7 @@ export const getCurrentUserFromToken = cache(async (token?: string | null): Prom
   if (!payload) return null;
 
   try {
+    const queryStartedAt = Date.now();
     await connectDB();
     // Có Redis thì isTokenRevoked ở trên chỉ tra Redis: ở đường đi tới DB (cache phiên đã mất/hết hạn) tra thêm danh sách thu hồi bền vững
     if (getRedisClient() && (await isTokenRevokedInDb(token))) {
@@ -211,12 +226,12 @@ export const getCurrentUserFromToken = cache(async (token?: string | null): Prom
 
     if (!user || !user.email || !user.role) {
       setUserCache(token, null, 10_000);
-      void redisSet(sessionKey, JSON.stringify(null), 10_000);
+      void redisSet(sessionKey, JSON.stringify({ user: null, cachedAt: queryStartedAt }), 10_000);
       return null;
     }
     if (user.role !== 'admin' && user.isVerified !== true) {
       setUserCache(token, null, 10_000);
-      void redisSet(sessionKey, JSON.stringify(null), 10_000);
+      void redisSet(sessionKey, JSON.stringify({ user: null, cachedAt: queryStartedAt }), 10_000);
       return null;
     }
 
@@ -228,8 +243,10 @@ export const getCurrentUserFromToken = cache(async (token?: string | null): Prom
       role: user.role,
     };
 
-    setUserCache(token, authUser, USER_CACHE_TTL_MS);
-    void redisSet(sessionKey, JSON.stringify(authUser), USER_REDIS_TTL_MS);
+    if (!(hasRedis && authUser.role === 'admin')) {
+      setUserCache(token, authUser, USER_CACHE_TTL_MS);
+    }
+    void redisSet(sessionKey, JSON.stringify({ user: authUser, cachedAt: queryStartedAt }), USER_REDIS_TTL_MS);
     // Chỉ mục user -> khóa phiên: để clearUserCache(userId) xóa đúng các khóa của người đó. Hạn dài hơn hạn của khóa phiên.
     void redisSAdd(`session:uidx:${authUser.id}`, tokenHash, USER_REDIS_TTL_MS * 5);
     return authUser;
@@ -304,7 +321,10 @@ async function clearRedisUserSessions(userId?: string): Promise<void> {
     await redisDelByPattern('session:user:*');
     return;
   }
-  const hashes = await redisPopSet(`session:uidx:${userId}`);
+  const [, hashes] = await Promise.all([
+    redisSet(`session:epoch:${userId}`, String(Date.now()), USER_REDIS_TTL_MS * 2),
+    redisPopSet(`session:uidx:${userId}`),
+  ]);
   if (hashes.length > 0) {
     await redisDel(...hashes.map((hash) => `session:user:${hash}`));
   }
