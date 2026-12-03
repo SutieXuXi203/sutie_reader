@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import Image from 'next/image';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -775,9 +776,104 @@ interface AuthDialogProps {
     open: boolean;
     onOpenChange: (open: boolean) => void;
     initialMode?: 'login' | 'register' | 'forgot-password' | 'verify' | 'pin';
+    showCloseButton?: boolean;
 }
 
-export function AuthDialog({ open, onOpenChange, initialMode = 'login' }: AuthDialogProps) {
+interface OtpPinSlotsProps {
+    value: string;
+    onChange: (next: string) => void;
+    onComplete: (code: string) => void;
+    idPrefix: string;
+    label: string;
+    numericInputMode?: boolean;
+    disabled?: boolean;
+}
+
+function OtpPinSlots({
+    value,
+    onChange,
+    onComplete,
+    idPrefix,
+    label,
+    numericInputMode = false,
+    disabled = false,
+}: OtpPinSlotsProps) {
+    const slots = Array.from({ length: 6 }, (_, i) => {
+        const ch = value[i];
+        return ch && /\d/.test(ch) ? ch : ' ';
+    });
+
+    const commitSlots = (nextSlots: string[]) => {
+        const trimmed = nextSlots.join('').replace(/\s+$/, '');
+        onChange(trimmed);
+        if (nextSlots.every((ch) => /\d/.test(ch))) {
+            const fullCode = nextSlots.join('');
+            setTimeout(() => {
+                onComplete(fullCode);
+            }, 50);
+        }
+    };
+
+    return (
+        <div className="flex flex-col gap-3 items-center w-full">
+            <span className="text-sm text-neutral-500 font-medium">{label}</span>
+            <div className="flex gap-2 sm:gap-3 justify-center w-full">
+                {slots.map((slotChar, index) => (
+                    <input
+                        key={index}
+                        id={`${idPrefix}-${index}`}
+                        type="text"
+                        inputMode={numericInputMode ? 'numeric' : undefined}
+                        pattern={numericInputMode ? '[0-9]*' : undefined}
+                        maxLength={1}
+                        autoComplete="one-time-code"
+                        disabled={disabled}
+                        value={slotChar === ' ' ? '' : slotChar}
+                        aria-label={`${label} - chữ số ${index + 1}`}
+                        onChange={(e) => {
+                            const raw = e.target.value;
+                            const digits = raw.replace(/\D/g, '');
+                            if (raw && !digits) return;
+                            if (digits.length > 1) {
+                                const pasted = digits.slice(0, 6);
+                                const nextSlots = Array.from({ length: 6 }, (_, i) => pasted[i] || ' ');
+                                commitSlots(nextSlots);
+                                const nextFocus = Math.min(pasted.length, 5);
+                                document.getElementById(`${idPrefix}-${nextFocus}`)?.focus();
+                                return;
+                            }
+                            const nextSlots = [...slots];
+                            nextSlots[index] = digits || ' ';
+                            commitSlots(nextSlots);
+                            if (digits && index < 5) {
+                                document.getElementById(`${idPrefix}-${index + 1}`)?.focus();
+                            }
+                        }}
+                        onKeyDown={(e) => {
+                            if (e.key === 'Backspace' && slots[index] === ' ' && index > 0) {
+                                document.getElementById(`${idPrefix}-${index - 1}`)?.focus();
+                            }
+                        }}
+                        onPaste={(e) => {
+                            e.preventDefault();
+                            const pastedData = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, 6);
+                            if (pastedData) {
+                                const nextSlots = Array.from({ length: 6 }, (_, i) => pastedData[i] || ' ');
+                                commitSlots(nextSlots);
+                                const nextFocusIndex = Math.min(pastedData.length, 5);
+                                document.getElementById(`${idPrefix}-${nextFocusIndex}`)?.focus();
+                            }
+                        }}
+                        className="w-10 h-12 sm:w-12 sm:h-14 text-center text-xl font-bold bg-white dark:bg-secondary border-2 border-border/50 rounded-[8px] focus:outline-none focus:border-primary dark:focus:border-primary transition-colors shadow-sm text-foreground"
+                        required={index === 0}
+                    />
+                ))}
+            </div>
+        </div>
+    );
+}
+
+export function AuthDialog({ open, onOpenChange, initialMode = 'login', showCloseButton = true }: AuthDialogProps) {
     const router = useRouter();
     const [mode, setMode] = useState<'login' | 'register' | 'forgot-password' | 'verify' | 'pin'>(initialMode);
     const [isLoading, setIsLoading] = useState(false);
@@ -885,6 +981,7 @@ export function AuthDialog({ open, onOpenChange, initialMode = 'login' }: AuthDi
     const passwordFieldRef = useRef<HTMLDivElement>(null);
     const mascotStageRef = useRef<HTMLDivElement>(null);
     const mascotHeadRef = useRef<HTMLDivElement>(null);
+    const isSubmittingRef = useRef(false);
     const isAnyFieldBroken = brokenFields.email || brokenFields.password;
 
     const triggerPawsAnimation = () => {
@@ -1099,6 +1196,8 @@ export function AuthDialog({ open, onOpenChange, initialMode = 'login' }: AuthDi
 
     const handleSubmit = async (e?: React.FormEvent, overridePin?: string, overrideCode?: string) => {
         if (e) e.preventDefault();
+        if (isLoading || isSubmittingRef.current) return;
+        if (mode === 'forgot-password') return;
 
         // Kiểm tra hợp lệ khi đăng nhập: nếu chưa nhập tài khoản/mật khẩu, nhân vật cộc đầu vào ô mật khẩu rồi nhún xuống
         if (mode === 'login') {
@@ -1113,6 +1212,32 @@ export function AuthDialog({ open, onOpenChange, initialMode = 'login' }: AuthDi
             triggerPawsAnimation();
         }
 
+        if (mode === 'register') {
+            if (password !== confirmPassword) {
+                setError('Mật khẩu xác nhận không khớp.');
+                return;
+            }
+
+            const strength = getPasswordStrength(password);
+            if (strength < 2) {
+                setError('Mật khẩu quá yếu. Vui lòng bao gồm chữ hoa, chữ thường và số.');
+                return;
+            }
+        }
+
+        const currentCode = (overrideCode !== undefined ? overrideCode : verificationCode).replace(/\D/g, '');
+        if (mode === 'verify' && currentCode.length !== 6) {
+            setError('Vui lòng nhập đủ mã xác thực 6 chữ số.');
+            return;
+        }
+
+        const currentPin = (overridePin !== undefined ? overridePin : pin).replace(/\D/g, '');
+        if (mode === 'pin' && currentPin.length !== 6) {
+            setError('Vui lòng nhập đủ mã PIN 6 chữ số.');
+            return;
+        }
+
+        isSubmittingRef.current = true;
         setIsLoading(true);
         setError('');
         setSuccess('');
@@ -1122,33 +1247,14 @@ export function AuthDialog({ open, onOpenChange, initialMode = 'login' }: AuthDi
             let payload = {};
 
             if (mode === 'login' || mode === 'pin') {
-                const currentPin = overridePin !== undefined ? overridePin : pin;
                 url = '/api/auth/login';
                 payload = { email, password, rememberMe, pin: mode === 'pin' ? currentPin : undefined };
             } else if (mode === 'register') {
-                if (password !== confirmPassword) {
-                    setError('Mật khẩu xác nhận không khớp.');
-                    setIsLoading(false);
-                    return;
-                }
-
-                const strength = getPasswordStrength(password);
-                if (strength < 2) {
-                    setError('Mật khẩu quá yếu. Vui lòng bao gồm chữ hoa, chữ thường và số.');
-                    setIsLoading(false);
-                    return;
-                }
-
                 url = '/api/auth/register';
                 payload = { email, password, name };
             } else if (mode === 'verify') {
-                const currentCode = overrideCode !== undefined ? overrideCode : verificationCode;
                 url = '/api/auth/verify';
                 payload = { email, code: currentCode };
-            } else if (mode === 'forgot-password') {
-                setSuccess('Hướng dẫn khôi phục mật khẩu đã được gửi đến email của bạn.');
-                setIsLoading(false);
-                return;
             }
 
             const res = await fetch(url, {
@@ -1235,6 +1341,7 @@ export function AuthDialog({ open, onOpenChange, initialMode = 'login' }: AuthDi
             setError(message);
             setTimeout(() => setPawsActive(false), 800);
         } finally {
+            isSubmittingRef.current = false;
             setIsLoading(false);
         }
     };
@@ -1253,7 +1360,7 @@ export function AuthDialog({ open, onOpenChange, initialMode = 'login' }: AuthDi
         >
             <DialogContent
                 initialFocus={false}
-                showCloseButton={false}
+                showCloseButton={showCloseButton}
                 overlayClassName="bg-white/95 dark:bg-black/85"
                 topActions={
                     <div className="fixed top-4 right-4 sm:top-5 sm:right-6 z-50">
@@ -1282,7 +1389,7 @@ export function AuthDialog({ open, onOpenChange, initialMode = 'login' }: AuthDi
                     <DialogDescription className="text-xs sm:text-sm text-center text-neutral-600 dark:text-neutral-100">
                         {mode === 'login' && 'Đăng nhập để tiếp tục trải nghiệm của bạn'}
                         {mode === 'register' && ''}
-                        {mode === 'forgot-password' && 'Nhập email để nhận liên kết đặt lại mật khẩu'}
+                        {mode === 'forgot-password' && 'Hỗ trợ khôi phục mật khẩu tài khoản'}
                         {mode === 'verify' && 'Nhập mã gồm 6 chữ số được gửi đến email của bạn'}
                         {mode === 'pin' && 'Tài khoản yêu cầu mã PIN bảo mật để hoàn tất đăng nhập'}
                     </DialogDescription>
@@ -1344,7 +1451,22 @@ export function AuthDialog({ open, onOpenChange, initialMode = 'login' }: AuthDi
                         </div>
                     )}
 
-                    {mode !== 'pin' && mode !== 'verify' && (
+                    {mode === 'forgot-password' && (
+                        <div className="rounded-[10px] border border-border bg-secondary/50 p-4 text-center space-y-3">
+                            <p className="text-xs sm:text-sm text-foreground leading-relaxed">
+                                Liên hệ Quản trị viên để được hỗ trợ đặt lại mật khẩu.
+                            </p>
+                            <Link
+                                href="/contact"
+                                onClick={() => onOpenChange(false)}
+                                className="inline-flex items-center justify-center rounded-[8px] bg-primary px-4 py-2 text-xs sm:text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors"
+                            >
+                                Đi tới trang Liên hệ
+                            </Link>
+                        </div>
+                    )}
+
+                    {mode !== 'pin' && mode !== 'verify' && mode !== 'forgot-password' && (
                         <BrokenInputWrapper
                             ref={emailFieldRef}
                             isBroken={brokenFields.email && mode === 'login'}
@@ -1528,117 +1650,26 @@ export function AuthDialog({ open, onOpenChange, initialMode = 'login' }: AuthDi
                     )}
 
                     {mode === 'verify' && (
-                        <div className="flex flex-col gap-3 items-center w-full">
-                            <span className="text-sm text-neutral-500 font-medium">Nhập mã 6 chữ số</span>
-                            <div className="flex gap-2 sm:gap-3 justify-center w-full">
-                                {[...Array(6)].map((_, index) => (
-                                    <input
-                                        key={index}
-                                        type="text"
-                                        maxLength={1}
-                                        autoComplete="one-time-code"
-                                        value={verificationCode[index] || ''}
-                                        onChange={(e) => {
-                                            const value = e.target.value;
-                                            if (!/^[0-9]*$/.test(value)) return;
-                                            const newCode = verificationCode.split('');
-                                            newCode[index] = value;
-                                            const finalCode = newCode.join('');
-                                            setVerificationCode(finalCode);
-                                            if (value && index < 5) {
-                                                const nextInput = document.getElementById(`otp-${index + 1}`);
-                                                nextInput?.focus();
-                                            } else if (finalCode.length === 6) {
-                                                setTimeout(() => {
-                                                    handleSubmit(undefined, undefined, finalCode);
-                                                }, 50);
-                                            }
-                                        }}
-                                        onKeyDown={(e) => {
-                                            if (e.key === 'Backspace' && !verificationCode[index] && index > 0) {
-                                                const prevInput = document.getElementById(`otp-${index - 1}`);
-                                                prevInput?.focus();
-                                            }
-                                        }}
-                                        onPaste={(e) => {
-                                            e.preventDefault();
-                                            const pastedData = e.clipboardData.getData('text').slice(0, 6).replace(/\D/g, '');
-                                            if (pastedData) {
-                                                setVerificationCode(pastedData);
-                                                const nextFocusIndex = Math.min(pastedData.length, 5);
-                                                document.getElementById(`otp-${nextFocusIndex}`)?.focus();
-                                                if (pastedData.length === 6) {
-                                                    setTimeout(() => {
-                                                        handleSubmit(undefined, undefined, pastedData);
-                                                    }, 50);
-                                                }
-                                            }
-                                        }}
-                                        id={`otp-${index}`}
-                                        className="w-10 h-12 sm:w-12 sm:h-14 text-center text-xl font-bold bg-white dark:bg-secondary border-2 border-border/50 rounded-[8px] focus:outline-none focus:border-primary dark:focus:border-primary transition-colors shadow-sm text-foreground"
-                                        required={index === 0}
-                                    />
-                                ))}
-                            </div>
-                        </div>
+                        <OtpPinSlots
+                            value={verificationCode}
+                            onChange={setVerificationCode}
+                            onComplete={(finalCode) => handleSubmit(undefined, undefined, finalCode)}
+                            idPrefix="otp"
+                            label="Nhập mã 6 chữ số"
+                            disabled={isLoading}
+                        />
                     )}
 
                     {mode === 'pin' && (
-                        <div className="flex flex-col gap-3 items-center w-full">
-                            <span className="text-sm text-neutral-500 font-medium">Nhập mã PIN 6 chữ số</span>
-                            <div className="flex gap-2 sm:gap-3 justify-center w-full">
-                                {[...Array(6)].map((_, index) => (
-                                    <input
-                                        key={index}
-                                        type="text"
-                                        inputMode="numeric"
-                                        pattern="[0-9]*"
-                                        maxLength={1}
-                                        autoComplete="one-time-code"
-                                        value={pin[index] || ''}
-                                        onChange={(e) => {
-                                            const value = e.target.value;
-                                            if (!/^[0-9]*$/.test(value)) return;
-                                            const newPin = pin.split('');
-                                            newPin[index] = value;
-                                            const finalPin = newPin.join('');
-                                            setPin(finalPin);
-                                            if (value && index < 5) {
-                                                const nextInput = document.getElementById(`pin-input-${index + 1}`);
-                                                nextInput?.focus();
-                                            } else if (finalPin.length === 6) {
-                                                setTimeout(() => {
-                                                    handleSubmit(undefined, finalPin);
-                                                }, 50);
-                                            }
-                                        }}
-                                        onKeyDown={(e) => {
-                                            if (e.key === 'Backspace' && !pin[index] && index > 0) {
-                                                const prevInput = document.getElementById(`pin-input-${index - 1}`);
-                                                prevInput?.focus();
-                                            }
-                                        }}
-                                        onPaste={(e) => {
-                                            e.preventDefault();
-                                            const pastedData = e.clipboardData.getData('text').slice(0, 6).replace(/\D/g, '');
-                                            if (pastedData) {
-                                                setPin(pastedData);
-                                                const nextFocusIndex = Math.min(pastedData.length, 5);
-                                                document.getElementById(`pin-input-${nextFocusIndex}`)?.focus();
-                                                if (pastedData.length === 6) {
-                                                    setTimeout(() => {
-                                                        handleSubmit(undefined, pastedData);
-                                                    }, 50);
-                                                }
-                                            }
-                                        }}
-                                        id={`pin-input-${index}`}
-                                        className="w-10 h-12 sm:w-12 sm:h-14 text-center text-xl font-bold bg-white dark:bg-secondary border-2 border-border/50 rounded-[8px] focus:outline-none focus:border-primary dark:focus:border-primary transition-colors shadow-sm text-foreground"
-                                        required={index === 0}
-                                    />
-                                ))}
-                            </div>
-                        </div>
+                        <OtpPinSlots
+                            value={pin}
+                            onChange={setPin}
+                            onComplete={(finalPin) => handleSubmit(undefined, finalPin)}
+                            idPrefix="pin-input"
+                            label="Nhập mã PIN 6 chữ số"
+                            numericInputMode
+                            disabled={isLoading}
+                        />
                     )}
 
                     {mode === 'login' && (
@@ -1663,7 +1694,7 @@ export function AuthDialog({ open, onOpenChange, initialMode = 'login' }: AuthDi
                         </div>
                     )}
 
-                    {mode !== 'pin' && (
+                    {mode !== 'pin' && mode !== 'forgot-password' && (
                         <div
                             className="relative group @container"
                             onPointerEnter={() => {
@@ -1826,7 +1857,7 @@ export function AuthDialog({ open, onOpenChange, initialMode = 'login' }: AuthDi
                                         triggerPawsAnimation();
                                     }
                                 }}
-                                disabled={isLoading || (mode === 'verify' && verificationCode.length !== 6)}
+                                disabled={isLoading || (mode === 'verify' && !/^\d{6}$/.test(verificationCode))}
                                 className="rounded-[8px] w-full shadow-lg h-9 sm:h-10 text-sm font-medium"
                             >
                                 {isLoading ? (
@@ -1835,7 +1866,6 @@ export function AuthDialog({ open, onOpenChange, initialMode = 'login' }: AuthDi
                                     <>
                                         {mode === 'login' && 'Đăng nhập'}
                                         {mode === 'register' && 'Đăng ký'}
-                                        {mode === 'forgot-password' && 'Gửi liên kết'}
                                         {mode === 'verify' && 'Xác thực'}
                                     </>
                                 )}

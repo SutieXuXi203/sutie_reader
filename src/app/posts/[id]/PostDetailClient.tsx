@@ -222,6 +222,26 @@ export default function PostDetailClient({
   const isAutoScrollSettingsOpenRef = useRef(isAutoScrollSettingsOpen);
   const scrollRafRef = useRef<number | null>(null);
   const chapters = useMemo(() => normalizeChapters(post), [post]);
+  const isNSFW = useMemo(
+    () => (post?.tags || []).some((tag) => tag.toLowerCase().includes('18+')),
+    [post?.tags]
+  );
+
+  const chaptersRef = useRef(chapters);
+  const activeChapterIndexRef = useRef(activeChapterIndex);
+  const currentPageRef = useRef(currentPage);
+
+  useEffect(() => {
+    chaptersRef.current = chapters;
+  }, [chapters]);
+
+  useEffect(() => {
+    activeChapterIndexRef.current = activeChapterIndex;
+  }, [activeChapterIndex]);
+
+  useEffect(() => {
+    currentPageRef.current = currentPage;
+  }, [currentPage]);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -320,19 +340,22 @@ export default function PostDetailClient({
     // Reset bộ đếm ngay để tránh gửi trùng lặp nếu nhiều sự kiện unload/pagehide cùng kích hoạt
     accumulatedReadingSecondsRef.current = 0;
 
-    const curChapter = chapters[activeChapterIndex];
+    const currentChapters = chaptersRef.current;
+    const currentChapterIdx = activeChapterIndexRef.current;
+    const currentPg = currentPageRef.current;
+    const curChapter = currentChapters[currentChapterIdx];
     const chapterTitle =
       curChapter?.title ||
-      `Chương ${curChapter?.chapterNumber ?? activeChapterIndex + 1}`;
+      `Chương ${curChapter?.chapterNumber ?? currentChapterIdx + 1}`;
 
-    const isLastChapter = activeChapterIndex >= chapters.length - 1;
+    const isLastChapter = currentChapterIdx >= currentChapters.length - 1;
     const isFinished = isLastChapter && hasReachedStoryEndRef.current;
 
     const payload = JSON.stringify({
       durationSeconds: duration,
       chapters: Array.from(visitedChaptersRef.current),
       lastChapter: chapterTitle,
-      page: currentPage,
+      page: currentPg,
       isFinished,
     });
 
@@ -353,7 +376,7 @@ export default function PostDetailClient({
         );
       }
     }
-  }, [user?.email, post?._id, chapters, activeChapterIndex, currentPage]);
+  }, [user?.email, post?._id]);
 
   useEffect(() => {
     if (!user?.email || !post?._id) return;
@@ -373,31 +396,65 @@ export default function PostDetailClient({
   }, [user?.email, post?._id, sendReadingSessionReport]);
 
   // Nếu người dùng vừa đăng nhập mà bài viết chưa có nội dung chương (do SSR chặn bảo mật), tự động tải lại nội dung
+  const hydratedPostUserKeyRef = useRef<string>('');
   useEffect(() => {
     if (!user || !post?._id) return;
-    if (!post.chapters || post.chapters.length === 0) {
-      let isCancelled = false;
-      const fetchFullPost = async () => {
-        try {
-          setIsLoading(true);
-          // lite=1: không kèm ảnh của mọi chương; ảnh của chương đang đọc được tải riêng (xem loadChapterImages)
-          const res = await fetch(`/api/posts/${post._id}?lite=1`);
-          if (res.ok && !isCancelled) {
-            const data = await res.json();
-            setPost(data);
+    const needsHydration =
+      !post.chapters ||
+      post.chapters.length === 0 ||
+      post.chapters.every((ch) => ch.isLocked);
+    if (!needsHydration) return;
+
+    const hydrateKey = `${post._id}:${user.id || user.email}`;
+    if (hydratedPostUserKeyRef.current === hydrateKey) return;
+    hydratedPostUserKeyRef.current = hydrateKey;
+
+    let isCancelled = false;
+    const fetchFullPost = async () => {
+      try {
+        setIsLoading(true);
+        // lite=1: không kèm ảnh của mọi chương; ảnh của chương đang đọc được tải riêng (xem loadChapterImages)
+        const res = await fetch(`/api/posts/${post._id}?lite=1`);
+        if (res.ok && !isCancelled) {
+          const data = (await res.json()) as Post;
+          setPost(data);
+          const hydratedChapters = normalizeChapters(data);
+          let requestedNum = initialChapterNumber;
+          if (typeof requestedNum !== 'number' && typeof window !== 'undefined') {
+            const paramVal = new URLSearchParams(window.location.search).get('chapter');
+            if (paramVal) {
+              const parsed = parseInt(paramVal, 10);
+              if (!isNaN(parsed)) requestedNum = parsed;
+            }
           }
-        } catch (err) {
-          console.error('Lỗi khi tải dữ liệu truyện:', err);
-        } finally {
-          if (!isCancelled) setIsLoading(false);
+          let nextChapterIdx = 0;
+          if (typeof requestedNum === 'number') {
+            const foundIdx = hydratedChapters.findIndex(
+              (c, idx) => (c.chapterNumber ?? idx + 1) === requestedNum
+            );
+            nextChapterIdx = foundIdx >= 0 ? foundIdx : 0;
+          } else {
+            const firstUnlocked = hydratedChapters.findIndex((c) => !c.isLocked);
+            nextChapterIdx = firstUnlocked >= 0 ? firstUnlocked : 0;
+          }
+          setActiveChapterIndex(nextChapterIdx);
+          setCurrentPage(0);
         }
-      };
-      fetchFullPost();
-      return () => {
-        isCancelled = true;
-      };
-    }
-  }, [user, post?._id, post?.chapters]);
+      } catch (err) {
+        console.error('Lỗi khi tải dữ liệu truyện:', err);
+      } finally {
+        if (isCancelled) {
+          hydratedPostUserKeyRef.current = '';
+        } else {
+          setIsLoading(false);
+        }
+      }
+    };
+    void fetchFullPost();
+    return () => {
+      isCancelled = true;
+    };
+  }, [user, post?._id, post?.chapters, initialChapterNumber]);
 
   const currentPostId = post?._id;
 
@@ -642,7 +699,18 @@ export default function PostDetailClient({
 
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (isAuthDialogOpen || isShareOpen || (isNSFW && !nsfwAccepted)) return;
+      if (typeof document !== 'undefined' && document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.isContentEditable ||
+          Boolean(target.closest('button, a, input, textarea, select, [role="button"], [role="menuitem"], [role="option"]')))
+      ) {
+        return;
+      }
 
       if (e.code === 'Space') {
         e.preventDefault();
@@ -655,7 +723,7 @@ export default function PostDetailClient({
     };
     window.addEventListener('keydown', handleGlobalKeyDown);
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
-  }, [activeChapterIndex, goToChapter]);
+  }, [activeChapterIndex, goToChapter, isAuthDialogOpen, isShareOpen, isNSFW, nsfwAccepted]);
 
   useEffect(() => {
     if (!post && !isLoading) {
@@ -918,30 +986,41 @@ export default function PostDetailClient({
     };
   }, [isAutoPlaying, autoMode, autoSpeed]);
 
+  const pendingFlipScrollRef = useRef<number | null>(null);
+
   useEffect(() => {
-    let intervalId: ReturnType<typeof setInterval>;
-    if (isAutoPlaying && autoMode === 'flip') {
-      const delay = 4000 / autoSpeed;
-      intervalId = setInterval(() => {
-        setCurrentPage((prev) => {
-          const activeChapter = chapters[activeChapterIndex];
-          if (!activeChapter) return prev;
-          if (prev < activeChapter.images.length - 1) {
-            const nextIdx = prev + 1;
-            const targetRef = imageRefs.current[nextIdx];
-            if (targetRef) {
-              targetRef.scrollIntoView({ behavior: 'smooth', block: 'start' });
-            }
-            return nextIdx;
-          } else {
-            setIsAutoPlaying(false);
-            return prev;
-          }
-        });
-      }, delay);
+    if (!isAutoPlaying || autoMode !== 'flip') {
+      pendingFlipScrollRef.current = null;
+      return;
     }
-    return () => clearInterval(intervalId);
-  }, [isAutoPlaying, autoMode, autoSpeed, activeChapterIndex, chapters]);
+    const delay = 4000 / autoSpeed;
+    const intervalId = setInterval(() => {
+      const activeChapter = chaptersRef.current[activeChapterIndexRef.current];
+      if (!activeChapter) return;
+      const prev = currentPageRef.current;
+      if (prev < activeChapter.images.length - 1) {
+        const nextIdx = prev + 1;
+        pendingFlipScrollRef.current = nextIdx;
+        setCurrentPage(nextIdx);
+      } else {
+        setIsAutoPlaying(false);
+      }
+    }, delay);
+    return () => {
+      clearInterval(intervalId);
+      pendingFlipScrollRef.current = null;
+    };
+  }, [isAutoPlaying, autoMode, autoSpeed]);
+
+  useEffect(() => {
+    if (pendingFlipScrollRef.current === null || pendingFlipScrollRef.current !== currentPage) return;
+    const targetPage = pendingFlipScrollRef.current;
+    pendingFlipScrollRef.current = null;
+    const targetRef = imageRefs.current[targetPage];
+    if (targetRef) {
+      targetRef.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [currentPage]);
 
   if (isLoading || isAuthLoading) {
     const loadingText = "Đang chuẩn bị...";
@@ -1068,12 +1147,11 @@ export default function PostDetailClient({
   const chapterImages = activeChapter?.images || [];
   const total = chapterImages.length;
   const safeTotal = Math.max(total, 1);
-  const isNSFW = (post.tags || []).some((tag) => tag.toLowerCase().includes('18+'));
 
   if (isNSFW && !nsfwAccepted) {
     return (
       <div
-        className="fixed inset-0 bg-background/95 backdrop-blur-md flex flex-col items-center justify-center text-foreground px-6 text-center z-[9999]"
+        className="fixed inset-0 bg-background/95 backdrop-blur-md flex flex-col items-center justify-center text-foreground px-6 text-center z-40"
         onMouseMove={resetUiTimer}
         onClick={resetUiTimer}
       >
@@ -1122,14 +1200,13 @@ export default function PostDetailClient({
       onClick={resetUiTimer}
     >
       {isEyeCareMode && (
-        <div className="fixed inset-0 z-[9998] pointer-events-none bg-[#f4ecd8] opacity-50 mix-blend-multiply transition-opacity duration-500" />
+        <div className="fixed inset-0 z-30 pointer-events-none bg-[#f4ecd8] opacity-50 mix-blend-multiply transition-opacity duration-500" />
       )}
       <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,_var(--tw-gradient-stops))] from-primary/10 to-transparent pointer-events-none" />
 
       {mounted && typeof document !== 'undefined' && createPortal(
         <div
-          style={{ position: 'fixed', top: 0, left: 0, right: 0, zIndex: 99999 }}
-          className="flex items-center justify-between gap-2 px-3 py-3 md:px-6 md:py-4 bg-card/60 backdrop-blur-md border-b border-border shadow-sm"
+          className="fixed top-0 left-0 right-0 z-40 flex items-center justify-between gap-2 px-3 py-3 md:px-6 md:py-4 bg-card/60 backdrop-blur-md border-b border-border shadow-sm"
         >
           <div className="flex min-w-0 flex-1 items-center gap-2 md:gap-4">
             <button
@@ -1261,7 +1338,7 @@ export default function PostDetailClient({
         document.body
       )}
 
-      <main className="w-full flex-1 flex flex-col items-center pt-14 md:pt-20 pb-16 md:pb-20">
+      <main id="main-content" className="w-full flex-1 flex flex-col items-center pt-14 md:pt-20 pb-16 md:pb-20">
         <div className="flex flex-col items-center w-full gap-[4px]">
           {activeChapter?.isLocked ? (
             <div className="w-[calc(100%-2rem)] max-w-lg mx-auto my-8 sm:my-12 p-5 sm:p-6 md:p-8 rounded-2xl border border-border/60 bg-card/85 backdrop-blur-xl shadow-2xl text-center flex flex-col items-center animate-in fade-in-50 zoom-in-95">
@@ -1457,7 +1534,7 @@ export default function PostDetailClient({
     </main>
 
       <div
-        className={`fixed bottom-0 left-0 right-0 z-50 transition-opacity duration-500 ${
+        className={`fixed bottom-0 left-0 right-0 z-40 transition-opacity duration-500 ${
           showUI ? 'opacity-100' : 'opacity-0 pointer-events-none'
         }`}
       >
@@ -1472,7 +1549,7 @@ export default function PostDetailClient({
       </div>
 
       <div
-        className={`fixed bottom-6 left-1/2 -translate-x-1/2 z-50 transition-all duration-500 pointer-events-none ${
+        className={`fixed bottom-6 left-1/2 -translate-x-1/2 z-40 transition-all duration-500 pointer-events-none ${
           showUI ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4'
         }`}
       >

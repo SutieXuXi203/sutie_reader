@@ -65,6 +65,26 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Kiểm tra hạn OTP (15 phút); fallback verificationExpiresAt chỉ cho bản ghi cũ chưa có otpExpiresAt.
+    // Hết hạn OTP KHÔNG xóa tài khoản (tài khoản chỉ bị dọn dẹp sau TTL 24h ở verificationExpiresAt).
+    const effectiveOtpExpiry =
+      user.otpExpiresAt instanceof Date
+        ? user.otpExpiresAt
+        : user.verificationExpiresAt instanceof Date
+          ? user.verificationExpiresAt
+          : null;
+
+    if (!effectiveOtpExpiry || effectiveOtpExpiry.getTime() <= Date.now()) {
+      await User.updateOne(
+        { _id: user._id, isVerified: false },
+        { $unset: { verificationCode: 1, otpExpiresAt: 1 }, $set: { verificationAttempts: 0 } }
+      );
+      return NextResponse.json(
+        { error: 'Mã xác thực đã hết hạn. Vui lòng đăng ký lại để nhận mã mới.' },
+        { status: 400 }
+      );
+    }
+
     // Giữ chỗ một lượt thử một cách NGUYÊN TỬ trước khi so khớp mã: nhiều request song song không thể
     // "gom" nhiều lần đoán vào một lần đếm (điều kiện $lt: 5 chặn lượt thứ 6 trở đi).
     const MAX_VERIFICATION_ATTEMPTS = 5;
@@ -98,7 +118,7 @@ export async function POST(request: NextRequest) {
       if (attempts >= MAX_VERIFICATION_ATTEMPTS) {
         await User.updateOne(
           { _id: user._id },
-          { $unset: { verificationCode: 1 }, $set: { verificationAttempts: 0 } }
+          { $unset: { verificationCode: 1, otpExpiresAt: 1 }, $set: { verificationAttempts: 0 } }
         );
 
         void logApiAction({
@@ -127,7 +147,7 @@ export async function POST(request: NextRequest) {
       { _id: user._id },
       {
         $set: { isVerified: true, verificationAttempts: 0 },
-        $unset: { verificationCode: 1, verificationExpiresAt: 1 },
+        $unset: { verificationCode: 1, otpExpiresAt: 1, verificationExpiresAt: 1 },
       }
     );
 

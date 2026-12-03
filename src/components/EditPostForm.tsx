@@ -12,6 +12,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogPortal, DialogTitle } from '@/components/ui/dialog';
+import { DeleteConfirmDialog } from '@/components/DeleteConfirmDialog';
 import { Upload, X, Plus, Trash2, RefreshCw, Maximize2, Minimize2, FileArchive, Loader2 } from 'lucide-react';
 import Image from 'next/image';
 import { TagPicker } from '@/components/TagPicker';
@@ -19,7 +20,7 @@ import { notify } from '@/lib/notify';
 import { useUploadProgress } from '@/providers/UploadProgressProvider';
 import { uploadImages, syncDriveImages } from '@/lib/uploadService';
 import { isZipFile, extractImagesFromZip, ZipExtractProgress } from '@/lib/zipHelper';
-import { cn, getOptimizedImageUrl, sanitizeFileName } from '@/lib/utils';
+import { cn, extractDriveImageId, getOptimizedImageUrl, sanitizeFileName } from '@/lib/utils';
 
 export interface ChapterImage {
   id: string;
@@ -59,6 +60,7 @@ interface Post {
   chapters?: Chapter[];
   author: string;
   translator?: string;
+  updatedAt?: string | Date;
 }
 
 interface EditPostFormProps {
@@ -88,7 +90,14 @@ interface PostDetailsResponse {
   images?: string[];
   chapters?: Chapter[];
   translator?: string;
+  updatedAt?: string;
 }
+
+const toIsoString = (value?: string | Date): string | undefined => {
+  if (typeof value === 'string' && value.trim()) return value;
+  if (value instanceof Date && !Number.isNaN(value.getTime())) return value.toISOString();
+  return undefined;
+};
 
 interface ChapterEditState {
   _id?: string;
@@ -271,6 +280,8 @@ export function EditPostForm({ post, open, onOpenChange, onPostUpdated, availabl
   const [isDraggingZip, setIsDraggingZip] = useState(false);
   const zipDragCounterRef = useRef(0);
   const [reuploadingState, setReuploadingState] = useState<{ current: number, total: number } | null>(null);
+  const [expectedUpdatedAt, setExpectedUpdatedAt] = useState<string | undefined>(() => toIsoString(post.updatedAt));
+  const [isClearImagesConfirmOpen, setIsClearImagesConfirmOpen] = useState(false);
   const chaptersRef = useRef<ChapterEditState[]>([]);
 
   const hasFullChapters =
@@ -296,6 +307,7 @@ export function EditPostForm({ post, open, onOpenChange, onPostUpdated, availabl
       setTags(post.tags || []);
       setAuthor(post.author);
       setTranslator(post.translator || '');
+      setExpectedUpdatedAt(toIsoString(post.updatedAt));
       if (Array.isArray(post.chapters) && post.chapters.length > 0) {
         setChapters(
           post.chapters.map((ch, idx) => mapChapterToEditState(ch, idx, `init-${post._id}`))
@@ -308,6 +320,8 @@ export function EditPostForm({ post, open, onOpenChange, onPostUpdated, availabl
       setIsLoadingDetails(!hasFullChapters);
     } else {
       setIsLoadingDetails(false);
+      setExpectedUpdatedAt(undefined);
+      setIsClearImagesConfirmOpen(false);
       setChapters([]);
     }
   }
@@ -317,8 +331,17 @@ export function EditPostForm({ post, open, onOpenChange, onPostUpdated, availabl
 
     const controller = new AbortController();
     fetch(`/api/posts/${post._id}`, { signal: controller.signal })
-      .then((res) => res.json())
+      .then(async (res) => {
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData?.error || `Không thể tải chi tiết truyện (${res.status})`);
+        }
+        return res.json() as Promise<PostDetailsResponse>;
+      })
       .then((data: PostDetailsResponse) => {
+        if (typeof data.updatedAt === 'string' && data.updatedAt.trim()) {
+          setExpectedUpdatedAt(data.updatedAt);
+        }
         const fetchedChapters: Chapter[] =
           Array.isArray(data.chapters) && data.chapters.length > 0
             ? data.chapters
@@ -341,6 +364,8 @@ export function EditPostForm({ post, open, onOpenChange, onPostUpdated, availabl
       .catch((err: unknown) => {
         if ((err as { name?: string } | null)?.name === 'AbortError') return;
         console.error('Lỗi tải chi tiết truyện:', err);
+        const msg = err instanceof Error ? err.message : 'Lỗi không xác định';
+        notify.error('Không tải được chi tiết truyện', msg);
         if (!post.chapters || post.chapters.length === 0) {
           setChapters([
             mapChapterToEditState(
@@ -725,7 +750,11 @@ export function EditPostForm({ post, open, onOpenChange, onPostUpdated, availabl
         const formattedIndex = String(i + 1).padStart(3, '0');
         const fileName = `${sanitizedTitle}_chap_${chapNum}_${formattedIndex}.webp`;
 
-        const url = getOptimizedImageUrl(img.url);
+        const imageId = extractDriveImageId(img.url);
+        if (!imageId) {
+          throw new Error(`Không tìm thấy ID ảnh hợp lệ cho ảnh ${i + 1}`);
+        }
+        const url = `/api/image/${encodeURIComponent(imageId)}?raw=1`;
         const response = await fetch(url);
         if (!response.ok) throw new Error(`Lỗi khi tải ảnh ${i + 1}`);
         const blob = await response.blob();
@@ -783,7 +812,6 @@ export function EditPostForm({ post, open, onOpenChange, onPostUpdated, availabl
     const totalNewFiles = chapters.reduce((sum, ch) => sum + ch.images.filter(img => img.isNew).length, 0);
 
     setIsSubmitting(true);
-    onOpenChange(false);
 
     let taskId = '';
     if (totalNewFiles > 0) {
@@ -865,6 +893,7 @@ export function EditPostForm({ post, open, onOpenChange, onPostUpdated, availabl
           content: updatedChaptersPayload[0]?.content || '',
           images: updatedChaptersPayload[0]?.images || [],
           hasUploadTask: totalNewFiles > 0 && Boolean(taskId),
+          ...(expectedUpdatedAt ? { expectedUpdatedAt } : {}),
         }),
       });
 
@@ -881,6 +910,7 @@ export function EditPostForm({ post, open, onOpenChange, onPostUpdated, availabl
         notify.success('Cập nhật bài viết thành công');
       }
 
+      onOpenChange(false);
       onPostUpdated(updatedPost);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown error';
@@ -908,6 +938,7 @@ export function EditPostForm({ post, open, onOpenChange, onPostUpdated, availabl
         Hủy
       </Button>
       <Button type="submit" disabled={isSubmitting || isLoadingDetails || isExtractingZip} className="min-w-[118px] rounded-[8px]" size="sm">
+        {isSubmitting && <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />}
         {isExtractingZip ? 'Đang giải nén...' : isLoadingDetails ? 'Đang tải dữ liệu...' : isSubmitting ? 'Đang lưu...' : 'Lưu thay đổi'}
       </Button>
     </div>
@@ -945,13 +976,14 @@ export function EditPostForm({ post, open, onOpenChange, onPostUpdated, availabl
     if (!nextOpen && (eventDetails?.reason === 'outsidePress' || eventDetails?.reason === 'outside-press')) {
       return;
     }
-    if (!nextOpen && isExtractingZip) {
+    if (!nextOpen && (isExtractingZip || isSubmitting)) {
       return;
     }
     onOpenChange(nextOpen);
   };
 
   return (
+    <>
     <Dialog open={open} onOpenChange={handleDialogOpenChange} disablePointerDismissal>
       <DialogContent className={cn(
         "overflow-y-auto overscroll-contain custom-scrollbar rounded-[12px] border border-border shadow-2xl dark:shadow-primary/20 bg-popover text-popover-foreground p-5 duration-75 flex flex-col sm:p-6 data-open:fade-in-0 data-closed:fade-out-0",
@@ -1034,6 +1066,7 @@ export function EditPostForm({ post, open, onOpenChange, onPostUpdated, availabl
               <Select
                 value={selectedChapterIndex.toString()}
                 onValueChange={(val) => setSelectedChapterIndex(parseInt(val || '0', 10))}
+                disabled={isSubmitting || isLoadingDetails}
               >
                 <SelectTrigger className="flex-1 min-w-0 bg-background overflow-hidden text-left">
                   <SelectValue placeholder="Chọn chương...">
@@ -1056,6 +1089,7 @@ export function EditPostForm({ post, open, onOpenChange, onPostUpdated, availabl
                   size="icon"
                   className="shrink-0 bg-rose-500/10 text-rose-500 hover:bg-rose-500 hover:text-white"
                   title="Xóa chương đang chọn"
+                  disabled={isSubmitting || isLoadingDetails}
                   onClick={() => handleDeleteChapter(selectedChapterIndex)}
                 >
                   <Trash2 className="w-4 h-4" />
@@ -1190,11 +1224,7 @@ export function EditPostForm({ post, open, onOpenChange, onPostUpdated, availabl
                         variant="ghost"
                         size="sm"
                         className="h-7 min-w-0 px-2 text-[11px] leading-none text-rose-500 hover:text-rose-600 hover:bg-rose-50/50 dark:hover:bg-rose-950/50"
-                        onClick={() => {
-                          if (confirm('Bạn có chắc chắn muốn xóa tất cả ảnh hiện tại của chương này?')) {
-                            clearActiveChapterImages();
-                          }
-                        }}
+                        onClick={() => setIsClearImagesConfirmOpen(true)}
                         disabled={isSubmitting || isSyncing || !!reuploadingState}
                       >
                         <Trash2 className="h-3 w-3 mr-1" />
@@ -1413,5 +1443,17 @@ export function EditPostForm({ post, open, onOpenChange, onPostUpdated, availabl
         </DialogPortal>
       )}
     </Dialog>
+    <DeleteConfirmDialog
+      open={isClearImagesConfirmOpen}
+      onOpenChange={setIsClearImagesConfirmOpen}
+      onConfirm={() => {
+        clearActiveChapterImages();
+        setIsClearImagesConfirmOpen(false);
+      }}
+      title="Xóa tất cả ảnh?"
+      description="Bạn có chắc chắn muốn xóa tất cả ảnh hiện tại của chương này?"
+      confirmLabel="Xóa tất cả"
+    />
+    </>
   );
 }

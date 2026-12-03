@@ -45,7 +45,7 @@ export default function ContactPage() {
 
   return (
     <div className="min-h-screen text-foreground transition-colors pt-24 pb-0 flex flex-col justify-between relative">
-      <div className="fixed inset-0 pointer-events-none bg-[radial-gradient(theme(colors.primary)_1px,transparent_1px)] opacity-[0.05] z-0 mix-blend-screen" />
+      <div className="fixed inset-0 pointer-events-none bg-[radial-gradient(var(--primary)_1px,transparent_1px)] opacity-[0.05] z-0 mix-blend-screen" />
       
       {/* Decorative Orbs */}
       <div className="absolute inset-0 pointer-events-none overflow-hidden z-0" aria-hidden="true">
@@ -53,7 +53,7 @@ export default function ContactPage() {
         <div className="absolute top-[20%] right-[10%] w-72 h-72 rounded-full bg-primary/10 blur-[120px] opacity-20 animate-float-y-soft float-y-slow" />
       </div>
 
-      <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full flex-1 flex flex-col items-center">
+      <main id="main-content" className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full flex-1 flex flex-col items-center">
         <div className="max-w-2xl w-full mt-4">
           <div className="mb-8">
             <Link href="/" passHref>
@@ -71,7 +71,7 @@ export default function ContactPage() {
               <Mail className="w-3.5 h-3.5" />
               Liên hệ
             </p>
-            <h2 className="text-lg sm:text-xl font-extrabold text-foreground mb-2">Kết nối với tôi</h2>
+            <h1 className="text-lg sm:text-xl font-extrabold text-foreground mb-2">Kết nối với tôi</h1>
             <p className="text-xs text-muted-foreground max-w-sm mx-auto leading-relaxed">
               Có ý tưởng, câu hỏi, hoặc đơn giản chỉ muốn nói chuyện? Tôi rất vui khi được lắng nghe.
             </p>
@@ -80,9 +80,10 @@ export default function ContactPage() {
           <form onSubmit={handleContactSubmit} className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-[10px] font-bold uppercase text-foreground mb-1">Tên</label>
+                <label htmlFor="contact-name" className="block text-[10px] font-bold uppercase text-foreground mb-1">Tên</label>
                 {user ? (
                   <input
+                    id="contact-name"
                     key="user-name"
                     type="text"
                     name="name"
@@ -92,6 +93,7 @@ export default function ContactPage() {
                   />
                 ) : (
                   <input
+                    id="contact-name"
                     key="guest-name"
                     required
                     type="text"
@@ -102,9 +104,10 @@ export default function ContactPage() {
                 )}
               </div>
               <div>
-                <label className="block text-[10px] font-bold uppercase text-foreground mb-1">Email</label>
+                <label htmlFor="contact-email" className="block text-[10px] font-bold uppercase text-foreground mb-1">Email</label>
                 {user ? (
                   <input
+                    id="contact-email"
                     key="user-email"
                     type="email"
                     name="email"
@@ -114,6 +117,7 @@ export default function ContactPage() {
                   />
                 ) : (
                   <input
+                    id="contact-email"
                     key="guest-email"
                     required
                     type="email"
@@ -125,9 +129,10 @@ export default function ContactPage() {
               </div>
             </div>
             <div>
-              <label className="block text-[10px] font-bold uppercase text-foreground mb-1">Tin nhắn</label>
+              <label htmlFor="contact-message" className="block text-[10px] font-bold uppercase text-foreground mb-1">Tin nhắn</label>
               <div className="relative">
                 <textarea
+                  id="contact-message"
                   required
                   name="message"
                   rows={4}
@@ -156,7 +161,7 @@ export default function ContactPage() {
           </form>
         </section>
         </div>
-      </div>
+      </main>
 
     </div>
   );

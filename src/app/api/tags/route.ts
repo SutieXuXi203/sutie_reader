@@ -57,6 +57,9 @@ export async function POST(request: NextRequest) {
         }
         const { name } = parseResult.data;
         const normalizedName = normalizeTag(name);
+        if (!normalizedName) {
+            return NextResponse.json({ error: 'Tên tag không hợp lệ' }, { status: 400 });
+        }
         if (normalizedName.length > 30) {
             return NextResponse.json({ error: 'Tag không được dài quá 30 ký tự.' }, { status: 400 });
         }
@@ -65,7 +68,10 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: 'Tag này đã tồn tại.' }, { status: 409 });
         }
         const newTag = await Tag.create({ name: normalizedName });
-        await invalidateApiCache('tags:');
+        await Promise.all([
+            invalidateApiCache('tags:'),
+            invalidateApiCache('posts:catalog'),
+        ]);
 
         // Ghi nhận log tạo tag mới lên Telegram
         void logApiAction({
@@ -78,6 +84,10 @@ export async function POST(request: NextRequest) {
 
         return NextResponse.json({ message: 'Tạo tag thành công', tag: newTag }, { status: 201 });
     } catch (error) {
+        const mongoError = error as MongoDuplicateKeyError;
+        if (mongoError.code === 11000) {
+            return NextResponse.json({ error: 'Tag này đã tồn tại.' }, { status: 409 });
+        }
         console.error('Lỗi khi tạo tag:', error);
         void logApiError({
             module: '[POST] /api/tags',
@@ -85,10 +95,6 @@ export async function POST(request: NextRequest) {
             request,
             statusCode: 500,
         });
-        const mongoError = error as MongoDuplicateKeyError;
-        if (mongoError.code === 11000) {
-            return NextResponse.json({ error: 'Tag này đã tồn tại.' }, { status: 409 });
-        }
         return NextResponse.json({ error: 'Tạo tag không thành công' }, { status: 500 });
     }
 }
@@ -112,6 +118,12 @@ export async function PUT(request: NextRequest) {
         const { oldTag, newTag } = parseResult.data;
         const nOldTag = normalizeTag(oldTag);
         const nNewTag = normalizeTag(newTag);
+        if (!nOldTag || !nNewTag) {
+            return NextResponse.json(
+                { error: 'Tên tag không hợp lệ.' },
+                { status: 400 }
+            );
+        }
         if (nOldTag === nNewTag) {
             return NextResponse.json(
                 { error: 'Tag mới không được giống tag cũ.' },
@@ -160,8 +172,11 @@ export async function PUT(request: NextRequest) {
             ]
         );
         const updatedCount = renameResult.modifiedCount;
-        await invalidateApiCache('tags:');
-        await invalidateApiCache('posts:');
+        await Promise.all([
+            invalidateApiCache('tags:'),
+            invalidateApiCache('posts:'),
+            invalidateApiCache('posts:catalog'),
+        ]);
 
         // Ghi nhận log sửa tag lên Telegram
         void logApiAction({
@@ -178,6 +193,10 @@ export async function PUT(request: NextRequest) {
 
         return NextResponse.json({ message: `Đã cập nhật tên tag đổi thành ${nNewTag}, và sửa trên ${updatedCount} bài viết.` });
     } catch (error) {
+        const mongoError = error as MongoDuplicateKeyError;
+        if (mongoError.code === 11000) {
+            return NextResponse.json({ error: 'Tag mới đã tồn tại.' }, { status: 409 });
+        }
         console.error('Lỗi khi sửa tag:', error);
         void logApiError({
             module: '[PUT] /api/tags',
@@ -203,6 +222,12 @@ export async function DELETE(request: NextRequest) {
             );
         }
         const nTag = normalizeTag(tagToRemove);
+        if (!nTag) {
+            return NextResponse.json(
+                { error: 'Yêu cầu không hợp lệ. Cần cung cấp tag để xóa.' },
+                { status: 400 }
+            );
+        }
         await Tag.deleteOne({ name: nTag });
         // Một lệnh updateMany với $pull thay vì tải từng bài đầy đủ rồi save() lần lượt
         const removeResult = await Post.collection.updateMany(
@@ -213,8 +238,11 @@ export async function DELETE(request: NextRequest) {
             } as never
         );
         const updatedCount = removeResult.modifiedCount;
-        await invalidateApiCache('tags:');
-        await invalidateApiCache('posts:');
+        await Promise.all([
+            invalidateApiCache('tags:'),
+            invalidateApiCache('posts:'),
+            invalidateApiCache('posts:catalog'),
+        ]);
 
         // Ghi nhận log xóa tag lên Telegram
         void logApiAction({

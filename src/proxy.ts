@@ -20,6 +20,23 @@ function isPublicPath(pathname: string): boolean {
   );
 }
 
+async function verifySessionToken(token: string) {
+  const rawSecret = process.env.JWT_SECRET;
+  if (!rawSecret) return null;
+
+  try {
+    const secret = new TextEncoder().encode(rawSecret);
+    const { payload } = await jwtVerify(token, secret);
+    // Chỉ chấp nhận session JWT (không mang claim scope như 'upload' hay 'site_unlock')
+    if (payload.scope !== undefined) {
+      return null;
+    }
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
@@ -34,18 +51,16 @@ export async function proxy(request: NextRequest) {
     if (!token) {
       return NextResponse.redirect(new URL('/', request.url));
     }
-    try {
-      const secret = new TextEncoder().encode(process.env.JWT_SECRET || '');
-      const { payload } = await jwtVerify(token, secret);
-      if (payload.role !== 'admin') {
-        // Token trong cookie có thể bị cũ (vừa được cấp quyền admin trong DB nhưng cookie chưa cập nhật).
-        // Điều hướng qua /api/auth/refresh để đồng bộ token từ DB trong tích tắc, tránh bị kẹt hoặc đá ra trang chủ.
-        const refreshUrl = new URL('/api/auth/refresh', request.url);
-        refreshUrl.searchParams.set('callbackUrl', request.nextUrl.pathname);
-        return NextResponse.redirect(refreshUrl);
-      }
-    } catch {
+    const payload = await verifySessionToken(token);
+    if (!payload) {
       return NextResponse.redirect(new URL('/', request.url));
+    }
+    if (payload.role !== 'admin') {
+      // Token trong cookie có thể bị cũ (vừa được cấp quyền admin trong DB nhưng cookie chưa cập nhật).
+      // Điều hướng qua /api/auth/refresh để đồng bộ token từ DB trong tích tắc, tránh bị kẹt hoặc đá ra trang chủ.
+      const refreshUrl = new URL('/api/auth/refresh', request.url);
+      refreshUrl.searchParams.set('callbackUrl', request.nextUrl.pathname);
+      return NextResponse.redirect(refreshUrl);
     }
   }
 
@@ -53,10 +68,10 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // Chặn truy cập các trang nội bộ nếu chưa đăng nhập
+  // Chặn truy cập các trang nội bộ nếu chưa đăng nhập (từ chối token sai chữ ký hoặc token sai scope)
   if (pathname.startsWith('/products')) {
     const token = request.cookies.get('token')?.value;
-    if (!token) {
+    if (!token || !(await verifySessionToken(token))) {
       return NextResponse.redirect(new URL('/', request.url));
     }
   }

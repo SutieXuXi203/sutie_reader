@@ -8,6 +8,7 @@ import { logApiError, logApiAction } from '@/lib/telegramLogger';
 import { getClientIp } from '@/lib/clientIp';
 import { consumeAttempt } from '@/lib/rateLimit';
 import { hashPassword } from '@/lib/password';
+import { invalidateApiCache } from '@/lib/api-cache';
 export async function POST(request: NextRequest) {
     try {
         await connectDB();
@@ -55,41 +56,98 @@ export async function POST(request: NextRequest) {
             );
         }
 
-        let user = await User.findOne({ email: normalizedEmail });
+        // Chống spam hộp thư mục tiêu qua nhiều IP: tối đa 3 lượt / 15 phút cho mỗi email
+        const emailAttempt = await consumeAttempt(`register-email:${normalizedEmail}`, {
+            max: 3,
+            lockMs: 15 * 60 * 1000,
+        });
+        if (!emailAttempt.allowed) {
+            return NextResponse.json(
+                { error: `Email này đã yêu cầu mã xác thực quá nhiều lần. Vui lòng thử lại sau ${emailAttempt.retryAfterMinutes} phút.` },
+                { status: 429 }
+            );
+        }
+
+        let user = await User.findOne({ email: normalizedEmail }).select('+password +verificationCode');
         if (user) {
-            if (user.isVerified) {
+            if (user.isVerified || user.role === 'admin') {
                 return NextResponse.json({ error: 'Email đã được sử dụng' }, { status: 400 });
             }
         }
         const hashedPassword = await hashPassword(password, 12);
         const verificationCode = randomInt(100000, 1000000).toString();
-        const verificationExpiresAt = new Date(Date.now() + 15 * 60 * 1000);
+        const now = Date.now();
+        const otpExpiresAt = new Date(now + 15 * 60 * 1000);
+        const verificationExpiresAt = new Date(now + 24 * 60 * 60 * 1000);
+        const isNewUser = !user;
+        const previousState = user
+            ? {
+                  password: user.password,
+                  name: user.name,
+                  avatar: user.avatar,
+                  isVerified: user.isVerified,
+                  verificationCode: user.verificationCode,
+                  otpExpiresAt: user.otpExpiresAt,
+                  verificationExpiresAt: user.verificationExpiresAt,
+                  verificationAttempts: user.verificationAttempts,
+              }
+            : null;
+
         if (user) {
             user.password = hashedPassword;
             user.name = name;
             user.isVerified = false;
             user.verificationCode = verificationCode;
-            user.verificationExpiresAt = verificationExpiresAt;
+            user.otpExpiresAt = otpExpiresAt;
+            if (!user.verificationExpiresAt || user.verificationExpiresAt.getTime() <= now) {
+                user.verificationExpiresAt = verificationExpiresAt;
+            }
             user.verificationAttempts = 0;
             if (avatar) user.avatar = avatar;
             await user.save();
         } else {
-            user = await User.create({
-                email: normalizedEmail,
-                password: hashedPassword,
-                name,
-                avatar: avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(name)}`,
-                role: 'guest',
-                isVerified: false,
-                verificationCode,
-                verificationExpiresAt,
-                verificationAttempts: 0,
-            });
+            try {
+                user = await User.create({
+                    email: normalizedEmail,
+                    password: hashedPassword,
+                    name,
+                    avatar: avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(name)}`,
+                    role: 'guest',
+                    isVerified: false,
+                    verificationCode,
+                    otpExpiresAt,
+                    verificationExpiresAt,
+                    verificationAttempts: 0,
+                });
+            } catch (createErr) {
+                const mongoCode = (createErr as { code?: number } | null)?.code;
+                if (mongoCode === 11000) {
+                    return NextResponse.json(
+                        { error: 'Email đã được sử dụng hoặc đang chờ xác thực' },
+                        { status: 409 }
+                    );
+                }
+                throw createErr;
+            }
         }
 
         try {
             await sendVerificationEmail(normalizedEmail, verificationCode);
         } catch (mailError) {
+            // Hoàn tác trạng thái DB nếu gửi mail thất bại để tránh để lại tài khoản/OTP lỗi dở dang
+            if (isNewUser) {
+                await User.deleteOne({ _id: user._id, isVerified: false }).catch(() => {});
+            } else if (previousState) {
+                user.password = previousState.password;
+                user.name = previousState.name;
+                user.avatar = previousState.avatar;
+                user.isVerified = previousState.isVerified;
+                user.verificationCode = previousState.verificationCode;
+                user.otpExpiresAt = previousState.otpExpiresAt;
+                user.verificationExpiresAt = previousState.verificationExpiresAt;
+                user.verificationAttempts = previousState.verificationAttempts;
+                await user.save().catch(() => {});
+            }
             console.error('Lỗi gửi email:', mailError);
             void logApiError({
                 module: '[POST] /api/auth/register (Send Mail)',
@@ -100,6 +158,8 @@ export async function POST(request: NextRequest) {
             });
             return NextResponse.json({ error: 'Không thể gửi email xác thực. Vui lòng thử lại.' }, { status: 500 });
         }
+
+        await invalidateApiCache('admin:users');
 
         // Ghi nhận log đăng ký tài khoản mới lên Telegram
         void logApiAction({

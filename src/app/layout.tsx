@@ -108,13 +108,19 @@ export default async function RootLayout({
         className={`${sfPro.variable} font-sans antialiased bg-background text-foreground relative`}
         suppressHydrationWarning
       >
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-[100] focus:px-4 focus:py-2 focus:rounded-[8px] focus:bg-primary focus:text-primary-foreground focus:text-xs focus:font-bold focus:shadow-lg"
+        >
+          Bỏ qua điều hướng, đến nội dung chính
+        </a>
         <div
           className="fixed top-14 inset-x-0 bottom-0 pointer-events-none z-0 transform-gpu [transform:translateZ(0)] will-change-transform"
           aria-hidden="true"
           style={{ contain: 'strict' }}
         >
-          <div className="absolute inset-0 bg-[radial-gradient(circle_at_1px_1px,theme(colors.primary)_1px,transparent_0)] bg-[size:28px_28px] opacity-[0.08] dark:opacity-[0.06]" />
-          <div className="hidden sm:block absolute inset-0 bg-[linear-gradient(90deg,theme(colors.foreground)_1px,transparent_1px),linear-gradient(theme(colors.foreground)_1px,transparent_1px)] bg-[size:180px_180px] opacity-[0.04] dark:opacity-[0.055]" />
+          <div className="absolute inset-0 bg-[radial-gradient(circle_at_1px_1px,var(--primary)_1px,transparent_0)] bg-[size:28px_28px] opacity-[0.08] dark:opacity-[0.06]" />
+          <div className="hidden sm:block absolute inset-0 bg-[linear-gradient(90deg,var(--foreground)_1px,transparent_1px),linear-gradient(var(--foreground)_1px,transparent_1px)] bg-[size:180px_180px] opacity-[0.04] dark:opacity-[0.055]" />
           <div className="absolute inset-0 bg-gradient-to-b from-background/0 via-background/0 to-background/35 dark:to-background/55" />
         </div>
         <Providers initialUser={initialUser}>

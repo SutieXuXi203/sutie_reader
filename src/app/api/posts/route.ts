@@ -344,12 +344,16 @@ export async function POST(request: NextRequest) {
     }
     const parseResult = postSchema.safeParse(body);
     if (!parseResult.success) {
-      return NextResponse.json({ error: JSON.parse(parseResult.error.message)[0].message }, { status: 400 });
+      const firstError = parseResult.error.issues[0]?.message || 'Dữ liệu bài viết không hợp lệ';
+      return NextResponse.json({ error: firstError }, { status: 400 });
     }
     const payload = parseResult.data;
     
     const rawTitle = typeof payload?.title === 'string' ? payload.title.trim() : '';
     const title = rawTitle.slice(0, 100);
+    if (!title) {
+      return NextResponse.json({ error: 'Tiêu đề là bắt buộc' }, { status: 400 });
+    }
 
     const normalizedDescription =
       typeof payload?.description === 'string'

@@ -24,7 +24,7 @@ export async function handleExpiredUnverifiedUser(
   user: IUser,
   trigger: AutoDeletionTrigger
 ): Promise<HandleExpiredResult> {
-  if (user.isVerified) {
+  if (user.isVerified || user.role === 'admin') {
     return { deleted: false, expiryBackfilled: false };
   }
 
@@ -52,9 +52,10 @@ export async function handleExpiredUnverifiedUser(
 export async function cleanupExpiredUnverifiedUsers(
   trigger: AutoDeletionTrigger = 'system'
 ): Promise<{ deletedCount: number; backfilledCount: number }> {
-  // Chỉ lấy tài khoản đã hết hạn hoặc chưa có hạn (cần backfill); duyệt bằng cursor để không nạp toàn bộ vào RAM
+  // Chỉ lấy tài khoản đã hết hạn hoặc chưa có hạn (cần backfill), loại trừ admin; duyệt bằng cursor để không nạp toàn bộ vào RAM
   const unverifiedUsers = User.find({
     isVerified: false,
+    role: { $ne: 'admin' },
     $or: [{ verificationExpiresAt: { $lte: new Date() } }, { verificationExpiresAt: { $exists: false } }],
   }).cursor();
   let deletedCount = 0;

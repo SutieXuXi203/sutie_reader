@@ -187,6 +187,17 @@ export const PostCard = React.memo(function PostCard({ post, onDelete, onUpdate,
       if (timeout) clearTimeout(timeout);
     };
   }, [nsfwRevealed]);
+
+  useEffect(() => {
+    if (!showNsfwConfirm) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowNsfwConfirm(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [showNsfwConfirm]);
   const handleTagClick = (e: React.MouseEvent, tag: string) => {
     e.preventDefault();
     e.stopPropagation();
@@ -259,6 +270,7 @@ export const PostCard = React.memo(function PostCard({ post, onDelete, onUpdate,
 
   const formattedCreatedAt = useMemo(() => {
     return new Date(post.createdAt).toLocaleDateString('vi-VN', {
+      timeZone: 'Asia/Ho_Chi_Minh',
       hour: '2-digit',
       minute: '2-digit',
       year: 'numeric',
@@ -268,6 +280,7 @@ export const PostCard = React.memo(function PostCard({ post, onDelete, onUpdate,
   }, [post.createdAt]);
   const formattedCompactCreatedAt = useMemo(() => (
     new Date(post.createdAt).toLocaleDateString('vi-VN', {
+      timeZone: 'Asia/Ho_Chi_Minh',
       day: '2-digit',
       month: '2-digit',
       year: 'numeric',
@@ -309,10 +322,8 @@ export const PostCard = React.memo(function PostCard({ post, onDelete, onUpdate,
 
   return (
     <>
-      <Link
-        href={postDetailHref}
-        prefetch={false}
-        className="group/card flex flex-col h-full bg-card border border-border rounded-[8px] overflow-hidden card-hover-effect cursor-pointer relative"
+      <article
+        className="group/card flex flex-col h-full bg-card border border-border rounded-[8px] overflow-hidden card-hover-effect relative"
       >
         <div
           className={cn(
@@ -334,7 +345,7 @@ export const PostCard = React.memo(function PostCard({ post, onDelete, onUpdate,
                   type="button"
                   onClick={handleManualRetry}
                   disabled={isRetrying}
-                  className="px-2.5 py-1 text-[10px] font-semibold rounded-[6px] bg-primary text-primary-foreground hover:bg-primary/90 transition-all flex items-center gap-1 shadow-xs cursor-pointer disabled:opacity-50"
+                  className="relative z-10 px-2.5 py-1 min-h-6 text-[10px] font-semibold rounded-[6px] bg-primary text-primary-foreground hover:bg-primary/90 transition-all flex items-center gap-1 shadow-xs cursor-pointer disabled:opacity-50"
                 >
                   <RefreshCw className={cn("w-3 h-3", isRetrying && "animate-spin")} />
                   <span>{isRetrying ? 'Đang tải...' : 'Tải lại ảnh'}</span>
@@ -398,8 +409,10 @@ export const PostCard = React.memo(function PostCard({ post, onDelete, onUpdate,
             </div>
           )}
           {isNSFW && !nsfwRevealed && (
-            <div
-              className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-background/95 cursor-pointer transition-colors duration-200"
+            <button
+              type="button"
+              aria-label={`Hiển thị ảnh bìa nội dung 18+ của ${post.title}`}
+              className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-background/95 cursor-pointer transition-colors duration-200 border-0"
               onClick={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
@@ -411,7 +424,7 @@ export const PostCard = React.memo(function PostCard({ post, onDelete, onUpdate,
               <span className="text-muted-foreground text-sm mt-2 flex items-center gap-2 font-semibold">
                 <Eye className="w-5 h-5" /> Nhấn để hiển thị
               </span>
-            </div>
+            </button>
           )}
           {/* Chapter / Status & Access Badges on Thumbnail */}
           <div className="absolute top-2 inset-x-2 z-[6] flex items-start justify-between gap-1.5 pointer-events-none">
@@ -457,17 +470,23 @@ export const PostCard = React.memo(function PostCard({ post, onDelete, onUpdate,
           </GlareHover>
         </div>
         <div className={cn("flex flex-col flex-grow text-left min-w-0", compact ? "p-2 sm:p-2.5 md:p-3" : "p-5 md:p-6")}>
-          <h3
-            title={post.title}
-            className={cn(
-              "font-bold text-foreground group-hover/card:text-primary transition-colors line-clamp-2",
-              compact ? "mb-2 text-xs sm:text-sm leading-[1.35] h-[2.7em]" : "mb-3 text-lg leading-[1.4] h-[2.8em]"
-            )}
+          <Link
+            href={postDetailHref}
+            prefetch={false}
+            className="block rounded-[4px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring after:content-[''] after:absolute after:inset-0 after:z-0"
           >
-            {post.title}
-          </h3>
+            <h3
+              title={post.title}
+              className={cn(
+                "font-bold text-foreground group-hover/card:text-primary transition-colors line-clamp-2",
+                compact ? "mb-2 text-xs sm:text-sm leading-[1.35] h-[2.7em]" : "mb-3 text-lg leading-[1.4] h-[2.8em]"
+              )}
+            >
+              {post.title}
+            </h3>
+          </Link>
 
-          <div className={cn("flex items-center flex-nowrap w-full min-w-0 overflow-hidden", compact ? "mb-2.5 gap-1 h-[22px] min-h-[22px]" : "mb-4 gap-1.5 h-[28px] min-h-[28px]")}>
+          <div className={cn("flex items-center flex-nowrap w-full min-w-0 overflow-hidden", compact ? "mb-2.5 gap-1 min-h-6" : "mb-4 gap-1.5 min-h-7")}>
             {normalizedTags.length > 0 ? (
               <>
                 {firstTag && (
@@ -477,7 +496,7 @@ export const PostCard = React.memo(function PostCard({ post, onDelete, onUpdate,
                     key={`${post._id}-${firstTag}`}
                     title={`#${firstTag.toLowerCase()}`}
                     className={cn(
-                      "inline-flex items-center min-w-0 shrink rounded-[8px] border border-primary/20 bg-primary/10 font-semibold text-primary hover:bg-primary hover:text-primary-foreground transition-colors cursor-pointer",
+                      "relative z-10 inline-flex items-center min-w-0 min-h-6 shrink rounded-[8px] border border-primary/20 bg-primary/10 font-semibold text-primary hover:bg-primary hover:text-primary-foreground transition-colors cursor-pointer",
                       compact ? "px-1.5 py-0.5 text-[9px] sm:text-[10px]" : "px-1.5 py-0.5 text-[10px] sm:text-[11px]",
                       compact
                         ? (desktopRemainingCount > 0 ? "max-w-[120px] sm:max-w-[76px]" : hasSecondTag ? "max-w-[120px] sm:max-w-[95px]" : "max-w-full")
@@ -495,7 +514,7 @@ export const PostCard = React.memo(function PostCard({ post, onDelete, onUpdate,
                     key={`${post._id}-${secondTag}`}
                     title={`#${secondTag.toLowerCase()}`}
                     className={cn(
-                      "hidden sm:inline-flex items-center min-w-0 shrink rounded-[8px] border border-primary/20 bg-primary/10 font-semibold text-primary hover:bg-primary hover:text-primary-foreground transition-colors cursor-pointer",
+                      "relative z-10 hidden sm:inline-flex items-center min-w-0 min-h-6 shrink rounded-[8px] border border-primary/20 bg-primary/10 font-semibold text-primary hover:bg-primary hover:text-primary-foreground transition-colors cursor-pointer",
                       compact ? "px-1.5 py-0.5 text-[9px] sm:text-[10px]" : "px-1.5 py-0.5 text-[10px] sm:text-[11px]",
                       compact
                         ? (desktopRemainingCount > 0 ? "sm:max-w-[76px]" : "sm:max-w-[95px]")
@@ -598,11 +617,11 @@ export const PostCard = React.memo(function PostCard({ post, onDelete, onUpdate,
                 <span className="tabular-nums tracking-tight">{compact ? formattedCompactCreatedAt : formattedCreatedAt}</span>
               </span>
             </div>
-            <div className={cn("flex items-center shrink-0 ml-auto", compact ? "gap-0.5" : "gap-1")}>
+            <div className={cn("flex items-center shrink-0 ml-auto relative z-10", compact ? "gap-0.5" : "gap-1")}>
               <button
                 type="button"
                 onClick={handleShare}
-                className={cn("text-muted-foreground hover:text-primary hover:bg-primary/10 rounded-[6px] sm:rounded-[8px] transition-all cursor-pointer", compact ? "p-0.5 sm:p-1" : "p-1.5 sm:p-2")}
+                className={cn("inline-flex items-center justify-center text-muted-foreground hover:text-primary hover:bg-primary/10 rounded-[6px] sm:rounded-[8px] transition-all cursor-pointer", compact ? "min-w-6 min-h-6 p-1" : "min-w-8 min-h-8 p-1.5 sm:p-2")}
                 title="Chia sẻ"
                 aria-label="Chia sẻ"
               >
@@ -613,8 +632,9 @@ export const PostCard = React.memo(function PostCard({ post, onDelete, onUpdate,
                   <button
                     type="button"
                     onClick={(e) => { e.preventDefault(); e.stopPropagation(); setIsEditOpen(true); }}
-                    className={cn("text-muted-foreground hover:text-primary hover:bg-primary/10 rounded-[6px] sm:rounded-[8px] transition-all cursor-pointer", compact ? "p-0.5 sm:p-1" : "p-1.5 sm:p-2")}
+                    className={cn("inline-flex items-center justify-center text-muted-foreground hover:text-primary hover:bg-primary/10 rounded-[6px] sm:rounded-[8px] transition-all cursor-pointer", compact ? "min-w-6 min-h-6 p-1" : "min-w-8 min-h-8 p-1.5 sm:p-2")}
                     title="Chỉnh sửa"
+                    aria-label="Chỉnh sửa"
                   >
                     <AnimatedEdit className={cn(compact ? "h-3 w-3 sm:h-3.5 sm:w-3.5" : "h-4 w-4")} />
                   </button>
@@ -622,8 +642,9 @@ export const PostCard = React.memo(function PostCard({ post, onDelete, onUpdate,
                     type="button"
                     onClick={(e) => { e.preventDefault(); e.stopPropagation(); setIsDeleteConfirmOpen(true); }}
                     disabled={isDeleting}
-                    className={cn("text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-[6px] sm:rounded-[8px] transition-all disabled:opacity-50 cursor-pointer", compact ? "p-0.5 sm:p-1" : "p-1.5 sm:p-2")}
+                    className={cn("inline-flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-[6px] sm:rounded-[8px] transition-all disabled:opacity-50 cursor-pointer", compact ? "min-w-6 min-h-6 p-1" : "min-w-8 min-h-8 p-1.5 sm:p-2")}
                     title="Xóa"
+                    aria-label="Xóa"
                   >
                     <AnimatedTrash className={cn(compact ? "h-3 w-3 sm:h-3.5 sm:w-3.5" : "h-4 w-4")} />
                   </button>
@@ -632,7 +653,7 @@ export const PostCard = React.memo(function PostCard({ post, onDelete, onUpdate,
             </div>
           </div>
         </div>
-      </Link >
+      </article>
       {isAdmin && (
         <>
           {isEditOpen && (
@@ -660,8 +681,11 @@ export const PostCard = React.memo(function PostCard({ post, onDelete, onUpdate,
       {
         showNsfwConfirm && typeof document !== 'undefined' && createPortal(
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={`nsfw-dialog-title-${post._id}`}
             className="fixed inset-0 z-[10000] bg-background/92 dark:bg-background/92 backdrop-blur-md flex flex-col items-center justify-center px-6 text-center"
-            onClick={(e) => e.stopPropagation()}
+            onClick={(e) => { e.stopPropagation(); setShowNsfwConfirm(false); }}
           >
             <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 h-96 bg-primary/20 filter blur-[100px] rounded-full pointer-events-none" />
             <div
@@ -671,7 +695,7 @@ export const PostCard = React.memo(function PostCard({ post, onDelete, onUpdate,
               <div className="w-14 h-14 bg-secondary rounded-[8px] flex items-center justify-center mb-6 border border-border/50">
                 <ShieldAlert className="w-7 h-7 text-primary" />
               </div>
-              <h3 className="text-2xl font-bold mb-4 text-foreground">Cảnh báo !</h3>
+              <h3 id={`nsfw-dialog-title-${post._id}`} className="text-2xl font-bold mb-4 text-foreground">Cảnh báo !</h3>
               <div className="inline-flex items-center gap-2 bg-secondary text-primary text-[10px] uppercase font-bold px-3 py-1 rounded-[8px] mb-6 border border-border/50">
                 <span className="w-1.5 h-1.5 bg-destructive rounded-full" />
                 Nội dung 18+
@@ -681,12 +705,14 @@ export const PostCard = React.memo(function PostCard({ post, onDelete, onUpdate,
               </p>
               <div className="flex gap-3 w-full">
                 <button
+                  type="button"
                   onClick={(e) => { e.stopPropagation(); setShowNsfwConfirm(false); setNsfwRevealed(true); }}
                   className="flex-1 py-3 bg-primary text-primary-foreground font-bold rounded-[8px] hover:bg-primary/90 transition-colors shadow-[0_4px_14px_var(--color-primary)] text-sm cursor-pointer"
                 >
                   Hiển thị
                 </button>
                 <button
+                  type="button"
                   onClick={(e) => { e.stopPropagation(); setShowNsfwConfirm(false); }}
                   className="flex-1 py-3 bg-card text-foreground font-bold rounded-[8px] hover:bg-secondary transition-colors border border-border text-sm shadow-sm cursor-pointer"
                 >
@@ -742,7 +768,7 @@ function RemainingTagsBadge({
             setOpen((prev) => !prev);
           }}
           className={cn(
-            "inline-flex items-center justify-center shrink-0 rounded-[8px] border border-primary/20 bg-primary/10 font-semibold text-primary tabular-nums cursor-pointer hover:bg-primary/20 hover:border-primary/40 transition-colors select-none",
+            "relative z-10 inline-flex items-center justify-center shrink-0 min-w-6 min-h-6 rounded-[8px] border border-primary/20 bg-primary/10 font-semibold text-primary tabular-nums cursor-pointer hover:bg-primary/20 hover:border-primary/40 transition-colors select-none",
             compact ? "px-1.5 py-0.5 text-[9px] sm:text-[10px]" : "px-1.5 py-0.5 text-[10px] sm:text-[11px]",
             className
           )}

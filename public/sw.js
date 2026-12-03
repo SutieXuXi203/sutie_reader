@@ -1,8 +1,8 @@
 // Sutie Reader - Client-Side Image Cache Service Worker
 // Lưu trữ vĩnh viễn ảnh truyện trên máy người đọc (0đ, hoạt động offline, tốc độ 0ms)
 
-// v2: bỏ cache cũ có thể chứa ảnh gốc của admin (raw=1/pre_scrambled=1) do v1 lưu cả phản hồi no-store
-const CACHE_NAME = 'sutie-reader-images-v2';
+// v3: chuyển sang network-first/revalidating để xóa cache ngay khi server trả 401/403 (thu hồi quyền chia sẻ)
+const CACHE_NAME = 'sutie-reader-images-v3';
 const MAX_IMAGE_ENTRIES = 800; // Giữ tối đa 800 ảnh truyện gần nhất trên máy
 
 self.addEventListener('install', (event) => {
@@ -27,19 +27,34 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Giới hạn dung lượng theo LRU: Xóa bớt ảnh cũ nhất khi số lượng vượt quá giới hạn
-async function trimCache(cache, maxEntries) {
-  try {
-    const keys = await cache.keys();
-    if (keys.length > maxEntries) {
-      const deleteCount = keys.length - maxEntries;
-      for (let i = 0; i < deleteCount; i++) {
-        await cache.delete(keys[i]);
+// Giới hạn dung lượng theo LRU có khóa tuần tự, tránh nhiều fetch song song cùng gọi trimCache gây race condition
+let trimInFlight = null;
+let trimRequested = false;
+
+function scheduleTrimCache(cache, maxEntries) {
+  trimRequested = true;
+  if (trimInFlight) return trimInFlight;
+
+  trimInFlight = (async () => {
+    try {
+      while (trimRequested) {
+        trimRequested = false;
+        const keys = await cache.keys();
+        if (keys.length > maxEntries) {
+          const deleteCount = keys.length - maxEntries;
+          for (let i = 0; i < deleteCount; i++) {
+            await cache.delete(keys[i]);
+          }
+        }
       }
+    } catch {
+      // Bỏ qua lỗi dọn dẹp cache
+    } finally {
+      trimInFlight = null;
     }
-  } catch {
-    // Bỏ qua lỗi dọn dẹp cache
-  }
+  })();
+
+  return trimInFlight;
 }
 
 self.addEventListener('fetch', (event) => {
@@ -61,18 +76,18 @@ self.addEventListener('fetch', (event) => {
     (async () => {
       const cache = await caches.open(CACHE_NAME);
 
-      // 1. Kiểm tra xem ảnh đã được lưu trong máy người đọc chưa (Cache-First)
-      const cachedResponse = await cache.match(request);
-      if (cachedResponse) {
-        return cachedResponse;
-      }
-
-      // 2. Nếu chưa có trên máy, tải từ server về
+      // Network-first / revalidating: luôn xác thực quyền với máy chủ (ETag 304 vẫn rất nhanh),
+      // chỉ fallback về cache khi mất mạng/lỗi kết nối.
       try {
         const networkResponse = await fetch(request);
 
-        // Chỉ lưu vào cache khi tải thành công (200 OK) và là dữ liệu ảnh
-        // Tuyệt đối không lưu các mã lỗi (401, 403, 404, 500, 502)
+        // Nếu quyền bị thu hồi hoặc phiên hết hạn, xóa ngay bản cache cục bộ và trả về lỗi thật
+        if (networkResponse.status === 401 || networkResponse.status === 403) {
+          await cache.delete(request);
+          return networkResponse;
+        }
+
+        // Chỉ lưu vào cache khi tải thành công (200 OK) và là dữ liệu ảnh không gắn no-store
         if (
           networkResponse.ok &&
           networkResponse.status === 200 &&
@@ -80,12 +95,12 @@ self.addEventListener('fetch', (event) => {
           !/no-store/i.test(networkResponse.headers.get('cache-control') || '')
         ) {
           await cache.put(request, networkResponse.clone());
-          void trimCache(cache, MAX_IMAGE_ENTRIES);
+          void scheduleTrimCache(cache, MAX_IMAGE_ENTRIES);
         }
 
         return networkResponse;
       } catch (fetchError) {
-        // 3. Nếu mất mạng hoặc mạng lỗi, thử tra cứu lại trong cache một lần nữa
+        // Khi mất mạng hoặc mạng lỗi, tra cứu trong cache để đọc offline
         const fallback = await cache.match(request);
         if (fallback) {
           return fallback;

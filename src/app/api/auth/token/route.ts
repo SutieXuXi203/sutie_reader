@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthUser, isAdmin } from '@/lib/auth';
 import { SignJWT } from 'jose';
-import { getJwtSecret } from '@/lib/server-auth';
+import { getUploadJwtSecret } from '@/lib/server-auth';
 import { logApiError } from '@/lib/telegramLogger';
 
 export async function GET(request: NextRequest) {
@@ -26,7 +26,7 @@ export async function GET(request: NextRequest) {
       .setProtectedHeader({ alg: 'HS256' })
       .setIssuedAt()
       .setExpirationTime('10m')
-      .sign(getJwtSecret());
+      .sign(getUploadJwtSecret());
 
     return NextResponse.json({ token: uploadToken });
   } catch (error) {

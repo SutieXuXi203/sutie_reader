@@ -170,9 +170,13 @@ export function SiteNav() {
               </div>
             ) : (
               <button
-                onClick={() => setIsAuthDialogOpen(true)}
+                onClick={() => {
+                  setIsMobileMenuOpen(false);
+                  setIsAuthDialogOpen(true);
+                }}
                 className="inline-flex items-center justify-center w-8 h-8 rounded-full border border-dashed border-primary/50 text-primary hover:text-primary-foreground hover:bg-primary hover:border-primary transition-all active:scale-95 cursor-pointer bg-transparent hover:animate-pulse animate-infinite"
                 title="Đăng nhập"
+                aria-label="Đăng nhập"
               >
                 <AnimatedLogIn className="w-4 h-4" />
               </button>
@@ -240,7 +244,7 @@ export function SiteNav() {
       )}
 
       {isAuthDialogOpen && (
-        <AuthDialog open={isAuthDialogOpen} onOpenChange={setIsAuthDialogOpen} />
+        <AuthDialog open={isAuthDialogOpen} onOpenChange={setIsAuthDialogOpen} showCloseButton={true} />
       )}
       {user && isProfileDialogOpen && (
         <ProfileDialog open={isProfileDialogOpen} onOpenChange={setIsProfileDialogOpen} />

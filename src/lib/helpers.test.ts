@@ -89,10 +89,33 @@ describe('detectImageType — nhận diện bằng magic bytes', () => {
 
 describe('validations', () => {
   it('avatar chỉ nhận https và host cho phép', () => {
-    assert.equal(isAllowedAvatarUrl('https://api.dicebear.com/7.x/avataaars/svg?seed=a'), true);
-    assert.equal(isAllowedAvatarUrl('https://abc.workers.dev/avatar/xyz'), true);
-    for (const bad of ['javascript:alert(1)', 'http://api.dicebear.com/x', 'https://evil.example/a.png', 'not a url', 'https://api.dicebear.com/' + 'a'.repeat(600)]) {
-      assert.equal(isAllowedAvatarUrl(bad), false, bad.slice(0, 40));
+    const savedPublicWorker = process.env.NEXT_PUBLIC_CLOUDFLARE_WORKER_URL;
+    const savedWorker = process.env.CLOUDFLARE_WORKER_URL;
+    try {
+      delete process.env.NEXT_PUBLIC_CLOUDFLARE_WORKER_URL;
+      delete process.env.CLOUDFLARE_WORKER_URL;
+
+      assert.equal(isAllowedAvatarUrl('https://api.dicebear.com/7.x/avataaars/svg?seed=a'), true);
+      assert.equal(isAllowedAvatarUrl('https://lh3.googleusercontent.com/a/avatar'), true);
+      assert.equal(isAllowedAvatarUrl('https://abc.workers.dev/avatar/xyz'), false);
+      assert.equal(isAllowedAvatarUrl('https://evil-attacker.workers.dev/pixel.png'), false);
+
+      process.env.CLOUDFLARE_WORKER_URL = 'https://sutie-images.workers.dev';
+      assert.equal(isAllowedAvatarUrl('https://sutie-images.workers.dev/avatar/xyz'), true);
+      assert.equal(isAllowedAvatarUrl('https://abc.workers.dev/avatar/xyz'), false);
+
+      process.env.NEXT_PUBLIC_CLOUDFLARE_WORKER_URL = 'https://public-worker.workers.dev';
+      assert.equal(isAllowedAvatarUrl('https://public-worker.workers.dev/avatar/xyz'), true);
+      assert.equal(isAllowedAvatarUrl('https://sutie-images.workers.dev/avatar/xyz'), false);
+
+      for (const bad of ['javascript:alert(1)', 'http://api.dicebear.com/x', 'https://evil.example/a.png', 'not a url', 'https://api.dicebear.com/' + 'a'.repeat(600)]) {
+        assert.equal(isAllowedAvatarUrl(bad), false, bad.slice(0, 40));
+      }
+    } finally {
+      if (savedPublicWorker === undefined) delete process.env.NEXT_PUBLIC_CLOUDFLARE_WORKER_URL;
+      else process.env.NEXT_PUBLIC_CLOUDFLARE_WORKER_URL = savedPublicWorker;
+      if (savedWorker === undefined) delete process.env.CLOUDFLARE_WORKER_URL;
+      else process.env.CLOUDFLARE_WORKER_URL = savedWorker;
     }
   });
 

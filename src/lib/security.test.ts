@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { canViewPost, type AuthUserContext, type PostContext } from './permissions';
-import { loginSchema, registerSchema } from './validations';
+import { isAllowedAvatarUrl, loginSchema, postSchema, registerSchema, tagSchema, updateTagSchema } from './validations';
 
 describe('Bảo Mật Bổ Sung (Security Enhancements)', () => {
   describe('1. Chống dò mã PIN khi đăng nhập', () => {
@@ -795,6 +795,40 @@ describe('Bảo Mật Bổ Sung (Security Enhancements)', () => {
 
       assert.equal(expiredRateLimit.attempts, 1, 'Sau khi hết hạn khóa, lần thất bại tiếp theo chỉ tính là 1');
       assert.equal(expiredRateLimit.lockUntil, undefined, 'lockUntil phải được gỡ bỏ cho chu kỳ mới');
+    });
+  });
+
+  describe('24. Kiểm soát URL Avatar (SEC-07) & Trim Validation (INT-10)', () => {
+    it('chặn *.workers.dev tùy ý và chỉ cho phép đúng hostname Worker được cấu hình', () => {
+      const savedPublicWorker = process.env.NEXT_PUBLIC_CLOUDFLARE_WORKER_URL;
+      const savedWorker = process.env.CLOUDFLARE_WORKER_URL;
+      try {
+        delete process.env.NEXT_PUBLIC_CLOUDFLARE_WORKER_URL;
+        process.env.CLOUDFLARE_WORKER_URL = 'https://sutie-images.workers.dev';
+
+        assert.equal(isAllowedAvatarUrl('https://evil-attacker.workers.dev/pixel.png'), false);
+        assert.equal(isAllowedAvatarUrl('https://sub.sutie-images.workers.dev/pixel.png'), false);
+        assert.equal(isAllowedAvatarUrl('https://sutie-images.workers.dev/avatar/user1.png'), true);
+        assert.equal(isAllowedAvatarUrl('https://api.dicebear.com/7.x/thumbs/svg?seed=1'), true);
+        assert.equal(isAllowedAvatarUrl('https://lh3.googleusercontent.com/a/photo'), true);
+      } finally {
+        if (savedPublicWorker === undefined) delete process.env.NEXT_PUBLIC_CLOUDFLARE_WORKER_URL;
+        else process.env.NEXT_PUBLIC_CLOUDFLARE_WORKER_URL = savedPublicWorker;
+        if (savedWorker === undefined) delete process.env.CLOUDFLARE_WORKER_URL;
+        else process.env.CLOUDFLARE_WORKER_URL = savedWorker;
+      }
+    });
+
+    it('postSchema, tagSchema, updateTagSchema từ chối chuỗi chỉ chứa khoảng trắng', () => {
+      assert.equal(postSchema.safeParse({ title: '   ' }).success, false);
+      assert.equal(tagSchema.safeParse({ name: '   ' }).success, false);
+      assert.equal(updateTagSchema.safeParse({ oldTag: '   ', newTag: 'valid' }).success, false);
+      assert.equal(updateTagSchema.safeParse({ oldTag: 'valid', newTag: '   ' }).success, false);
+      assert.equal(updateTagSchema.safeParse({ oldTag: 'action', newTag: '  action  ' }).success, false);
+
+      const okPost = postSchema.safeParse({ title: '  Truyện Hay  ' });
+      assert.equal(okPost.success, true);
+      if (okPost.success) assert.equal(okPost.data.title, 'Truyện Hay');
     });
   });
 });

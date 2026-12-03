@@ -2,7 +2,13 @@ import { NextRequest, NextResponse } from 'next/server';
 import { jwtVerify, SignJWT } from 'jose';
 import { connectDB } from '@/lib/db';
 import { User } from '@/models/User';
-import { getJwtSecret, clearUserCache, isTokenRevoked } from '@/lib/server-auth';
+import {
+  getJwtSecret,
+  clearUserCache,
+  isTokenRevoked,
+  revokeToken,
+  resolveSessionLifetime,
+} from '@/lib/server-auth';
 import { getSafeCallbackUrl } from '@/lib/safeRedirect';
 
 export async function GET(request: NextRequest) {
@@ -17,7 +23,12 @@ export async function GET(request: NextRequest) {
     }
 
     const { payload } = await jwtVerify(token, getJwtSecret());
-    if (!payload || !payload.id) {
+    if (!payload || typeof payload.id !== 'string' || !payload.id || payload.scope !== undefined) {
+      return NextResponse.redirect(fallbackUrl);
+    }
+
+    const lifetime = resolveSessionLifetime(payload);
+    if (!lifetime) {
       return NextResponse.redirect(fallbackUrl);
     }
 
@@ -28,7 +39,7 @@ export async function GET(request: NextRequest) {
 
     await connectDB();
     const user = await User.findById(payload.id).select('email name avatar role isVerified');
-    if (!user || (user.role !== 'admin' && !user.isVerified)) {
+    if (!user || (user.role !== 'admin' && user.isVerified !== true)) {
       return NextResponse.redirect(fallbackUrl);
     }
 
@@ -39,24 +50,36 @@ export async function GET(request: NextRequest) {
         email: user.email,
         name: user.name,
         role: user.role,
+        rm: lifetime.rememberMe,
       })
         .setProtectedHeader({ alg: 'HS256' })
         .setIssuedAt()
-        .setExpirationTime('7d')
+        .setExpirationTime(lifetime.expirationTime)
         .sign(getJwtSecret());
 
-      clearUserCache(user._id.toString());
+      await Promise.all([
+        revokeToken(token, lifetime.remainingSeconds),
+        clearUserCache(user._id.toString()),
+      ]);
 
       const destination = new URL(callbackUrl, request.url);
       const response = NextResponse.redirect(destination);
 
-      const cookieOptions = {
+      const cookieOptions: {
+        httpOnly: true;
+        secure: boolean;
+        sameSite: 'lax';
+        path: '/';
+        maxAge?: number;
+      } = {
         httpOnly: true,
         secure: process.env.NODE_ENV === 'production',
-        sameSite: 'lax' as const,
-        path: '/' as const,
-        maxAge: 60 * 60 * 24 * 7,
+        sameSite: 'lax',
+        path: '/',
       };
+      if (lifetime.cookieMaxAge !== undefined) {
+        cookieOptions.maxAge = lifetime.cookieMaxAge;
+      }
 
       response.cookies.set('token', newToken, cookieOptions);
 

@@ -4,7 +4,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { Lock, ArrowRight, ShieldCheck, Loader2 } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
-import { gooeyToast } from 'goey-toast';
+import { notify } from '@/lib/notify';
 import { unlockSiteAction } from '@/actions/authActions';
 import { getSafeCallbackUrl } from '@/lib/safeRedirect';
 
@@ -72,7 +72,7 @@ function UnlockForm() {
       if (data.success) {
         setIsSuccess(true);
         setIsLoading(false);
-        gooeyToast.success('Mở khóa thành công', {
+        notify.success('Mở khóa thành công', {
           description: 'Chào mừng bạn quay lại Sutie Reader!',
         });
         setTimeout(() => {
@@ -81,7 +81,7 @@ function UnlockForm() {
       } else {
         setIsError(true);
         setIsLoading(false);
-        gooeyToast.error('Lỗi xác thực', {
+        notify.error('Lỗi xác thực', {
           description: data.error || 'Mã PIN không chính xác',
         });
         setPin('');
@@ -92,7 +92,7 @@ function UnlockForm() {
     } catch {
       setIsError(true);
       setIsLoading(false);
-      gooeyToast.error('Đã xảy ra lỗi', {
+      notify.error('Đã xảy ra lỗi', {
         description: 'Vui lòng thử lại sau',
       });
       setPin('');
@@ -121,7 +121,7 @@ function UnlockForm() {
             initial={{ scale: 0.8 }}
             animate={{ scale: 1 }}
             transition={{ type: 'spring', damping: 15, stiffness: 300, delay: 0.05 }}
-            className="w-16 h-16 bg-primary/10 border border-primary/20 rounded-2xl mx-auto flex items-center justify-center mb-5 text-primary shadow-[0_0_30px_rgba(var(--primary),0.2)]"
+            className="w-16 h-16 bg-primary/10 border border-primary/20 rounded-2xl mx-auto flex items-center justify-center mb-5 text-primary shadow-[0_0_30px_color-mix(in_oklab,var(--primary)_20%,transparent)]"
           >
             {isLoading ? (
               <Loader2 className="w-8 h-8 animate-spin" />
@@ -178,9 +178,9 @@ function UnlockForm() {
                   key={i}
                   className={`w-11 h-13 sm:w-12 sm:h-15 md:w-14 md:h-16 flex items-center justify-center text-xl sm:text-2xl md:text-3xl font-bold rounded-2xl border-2 transition-all duration-150 transform-gpu
                     ${digit 
-                      ? 'border-primary bg-primary/10 text-primary shadow-[0_0_15px_rgba(var(--primary),0.2)] scale-[1.03]' 
+                      ? 'border-primary bg-primary/10 text-primary shadow-[0_0_15px_color-mix(in_oklab,var(--primary)_20%,transparent)] scale-[1.03]' 
                       : isActive 
-                        ? 'border-primary ring-2 ring-primary/30 bg-background/80 shadow-[0_0_10px_rgba(var(--primary),0.15)]' 
+                        ? 'border-primary ring-2 ring-primary/30 bg-background/80 shadow-[0_0_10px_color-mix(in_oklab,var(--primary)_15%,transparent)]' 
                         : 'border-border/80 bg-background/40 text-foreground/40'}
                     ${isError ? 'border-destructive text-destructive bg-destructive/10' : ''}
                     ${isLoading ? 'opacity-60' : ''}

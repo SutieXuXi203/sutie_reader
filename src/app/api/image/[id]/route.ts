@@ -8,7 +8,7 @@ import { deriveScrambleSeed, DEFAULT_SCRAMBLE_ROWS, DEFAULT_SCRAMBLE_COLS } from
 import { getApiCache, setApiCache } from '@/lib/api-cache';
 import { checkRateLimit } from '@/lib/memoryRateLimit';
 import { getClientIp } from '@/lib/clientIp';
-import { authorizeGuestImage, locateImageInPost, type ImageOwnerPost } from '@/lib/imageAccess';
+import { authorizeGuestImage, authorizeThumbnailImage, locateImageInPost, type ImageOwnerPost } from '@/lib/imageAccess';
 import { connectDB } from '@/lib/db';
 import { Post } from '@/models/Post';
 import { logApiError } from '@/lib/telegramLogger';
@@ -65,15 +65,26 @@ function imageError(message: string, status: number, headers?: HeadersInit) {
   );
 }
 
-/** Ảnh phụ thuộc người dùng: chỉ cache riêng tư ở trình duyệt, tuyệt đối không cho cache dùng chung (CDN/proxy) lưu lại.
- * Dùng max-age=31536000, immutable để trình duyệt lưu vĩnh viễn trên ổ cứng máy người đọc, đọc lần 2 không tốn mạng. */
-function privateImageHeaders(): Headers {
+/** Ảnh phụ thuộc người dùng: bắt buộc trình duyệt/SW tái xác thực quyền với máy chủ (chống xem lại ảnh sau khi thu hồi quyền),
+ * tuyệt đối không cho cache dùng chung (CDN/proxy) lưu lại. */
+function privateImageHeaders(etag?: string): Headers {
   const headers = new Headers();
   headers.set('Content-Type', 'image/webp');
-  headers.set('Cache-Control', 'private, max-age=31536000, immutable');
+  headers.set('Cache-Control', 'private, no-cache, must-revalidate');
   headers.set('Vary', 'Cookie');
   headers.set('X-Content-Type-Options', 'nosniff');
+  if (etag) {
+    headers.set('ETag', etag);
+  }
   return headers;
+}
+
+function matchesIfNoneMatch(headerValue: string | null, etag: string): boolean {
+  if (!headerValue) return false;
+  return headerValue
+    .split(',')
+    .map((part) => part.trim())
+    .some((part) => part === '*' || part === etag);
 }
 
 /**
@@ -252,19 +263,27 @@ export async function GET(
     });
   }
 
+  const isAdmin = user.role === 'admin';
   const isThumb =
     request.nextUrl.searchParams.get('thumb') === '1' || request.nextUrl.searchParams.get('type') === 'thumb';
 
-  // Chống IDOR/BOLA: tài khoản guest chỉ được xem ảnh thuộc truyện/chương mình có quyền (kể cả khi xin ảnh thumbnail)
-  if (user.role === 'guest') {
-    const accessCacheKey = `img_access:${user.id}:${id}:${isThumb ? 't' : 'f'}`;
+  // Chống IDOR/BOLA và chống vượt DRM qua ?thumb=1:
+  // - Tài khoản `guest`: luôn kiểm tra quyền xem truyện/chương cho mọi ảnh.
+  // - Mọi tài khoản không phải `admin` (cả `user` lẫn `guest`) khi xin `?thumb=1`:
+  //   chỉ được phục vụ thumbnail không xáo trộn nếu đó là ảnh bìa của truyện/chương mà họ có quyền xem.
+  if (user.role === 'guest' || (isThumb && !isAdmin)) {
+    const accessCacheKey = `img_access:${user.id}:${user.role}:${id}:${isThumb ? 't' : 'f'}`;
 
     let isAllowed = await getApiCache<boolean>(accessCacheKey);
     if (isAllowed === null) {
       try {
         await connectDB();
         const posts = await findOwnerPosts(id, request.nextUrl.searchParams.get('pid'));
-        isAllowed = posts.some((post) => authorizeGuestImage(user, post, id, { thumb: isThumb }));
+        isAllowed = posts.some((post) =>
+          user.role === 'guest'
+            ? authorizeGuestImage(user, post, id, { thumb: isThumb })
+            : authorizeThumbnailImage(user, post, id)
+        );
         await setApiCache(accessCacheKey, isAllowed, ACCESS_CACHE_TTL_MS);
       } catch (err) {
         // Fail-closed: không kiểm tra được quyền thì từ chối, tuyệt đối không mặc định cho phép
@@ -285,24 +304,29 @@ export async function GET(
     }
   }
 
-  const isAdmin = user.role === 'admin';
   const isPreScrambled = request.nextUrl.searchParams.get('pre_scrambled') === '1' && isAdmin;
   const isRaw = request.nextUrl.searchParams.get('raw') === '1' && isAdmin;
   // Chế độ đọc truyện thông thường (xáo trộn trên server): đúng nhánh cuối của hàm này
   const isScrambledRead = !isRaw && !isPreScrambled && !isThumb;
   const thumbCacheKey = `thumb:${id}`;
+  const versionTag = (request.nextUrl.searchParams.get('v') || '1').replace(/[^a-zA-Z0-9._-]/g, '') || '1';
+  const etag = !isRaw && !isPreScrambled ? `W/"${id}-${isScrambledRead ? 's' : 't'}-${versionTag}"` : undefined;
+
+  if (etag && matchesIfNoneMatch(request.headers.get('if-none-match'), etag)) {
+    return new NextResponse(null, { status: 304, headers: privateImageHeaders(etag) });
+  }
 
   // Quyền truy cập đã được kiểm tra ở trên. Kết quả xáo trộn / thumbnail giống nhau cho mọi người dùng hợp lệ nên dùng chung cache RAM:
   // tránh giải mã + nén lại ~1 giây CPU cho mỗi lần xem hoặc mở màn hình quản trị.
   if (isScrambledRead) {
     const cached = getCachedScrambled(id);
     if (cached) {
-      return new NextResponse(new Uint8Array(cached), { status: 200, headers: privateImageHeaders() });
+      return new NextResponse(new Uint8Array(cached), { status: 200, headers: privateImageHeaders(etag) });
     }
   } else if (!isRaw && !isPreScrambled) {
     const cachedThumb = getCachedScrambled(thumbCacheKey);
     if (cachedThumb) {
-      return new NextResponse(new Uint8Array(cachedThumb), { status: 200, headers: privateImageHeaders() });
+      return new NextResponse(new Uint8Array(cachedThumb), { status: 200, headers: privateImageHeaders(etag) });
     }
   }
 
@@ -333,7 +357,7 @@ export async function GET(
         }
       });
 
-      return new NextResponse(new Uint8Array(scrambledBuffer), { status: 200, headers: privateImageHeaders() });
+      return new NextResponse(new Uint8Array(scrambledBuffer), { status: 200, headers: privateImageHeaders(etag) });
     }
 
     // Admin xem ảnh gốc / ảnh đã xáo trộn sẵn: chuyển tiếp nguyên trạng
@@ -360,7 +384,7 @@ export async function GET(
       }
     });
 
-    return new NextResponse(new Uint8Array(thumbBuffer), { status: 200, headers: privateImageHeaders() });
+    return new NextResponse(new Uint8Array(thumbBuffer), { status: 200, headers: privateImageHeaders(etag) });
   } catch (error) {
     if (error instanceof ImageRouteError) {
       if (error.originalError) {

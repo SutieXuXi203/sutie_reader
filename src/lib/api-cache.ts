@@ -1,4 +1,4 @@
-import { redisGet, redisSet, redisDelByPattern } from './redis';
+import { getRedisClient, redisGet, redisSet, redisDelByPattern } from './redis';
 
 type CacheEntry<T> = {
   value: T;
@@ -8,6 +8,9 @@ type CacheEntry<T> = {
 type ApiCacheStore = Map<string, CacheEntry<unknown>>;
 
 const MAX_ENTRIES = 2_000;
+// Giới hạn TTL của L1 RAM để thu hồi quyền/thay đổi dữ liệu giữa các serverless instance không bị giữ lâu trong RAM
+const L1_MAX_TTL_MS = 2_000;
+const isSecuritySensitiveKey = (key: string) => key.startsWith('img_access:');
 
 const globalWithApiCache = globalThis as typeof globalThis & {
   sutieApiCache?: ApiCacheStore;
@@ -63,21 +66,26 @@ function invalidateMemoryCache(prefix: string) {
 
 /**
  * Đọc dữ liệu từ cache:
- * 1. Kiểm tra RAM cache nội bộ (L1) -> nếu có và chưa hết hạn thì trả về ngay (0ms).
- * 2. Nếu RAM không có, kiểm tra Redis (L2) -> nếu có, lưu lại vào RAM L1 và trả về.
+ * 1. Kiểm tra RAM cache nội bộ (L1) -> bỏ qua với các khóa nhạy cảm bảo mật (img_access:) khi Redis sẵn sàng.
+ * 2. Nếu RAM không có (hoặc bị bỏ qua), kiểm tra Redis (L2) -> lưu lại vào RAM L1 (tối đa 2s, trừ khóa nhạy cảm) và trả về.
  * 3. Nếu không có ở cả 2, trả về null.
  */
 export async function getApiCache<T>(key: string): Promise<T | null> {
-  const memoryVal = getMemoryCache<T>(key);
-  if (memoryVal !== null) {
-    return memoryVal;
+  const sensitive = isSecuritySensitiveKey(key);
+  if (!sensitive || !getRedisClient()) {
+    const memoryVal = getMemoryCache<T>(key);
+    if (memoryVal !== null) {
+      return memoryVal;
+    }
   }
 
   const redisVal = await redisGet(key);
   if (redisVal !== null) {
     try {
       const parsed = JSON.parse(redisVal) as T;
-      setMemoryCache(key, parsed, 10_000);
+      if (!sensitive) {
+        setMemoryCache(key, parsed, L1_MAX_TTL_MS);
+      }
       return parsed;
     } catch {
       return null;
@@ -89,14 +97,26 @@ export async function getApiCache<T>(key: string): Promise<T | null> {
 
 /**
  * Ghi dữ liệu vào cache:
- * - Lưu đồng thời vào RAM L1 và Redis L2 (nếu có cấu hình REDIS_URL).
+ * - Lưu đồng thời vào RAM L1 (tối đa 2s) và Redis L2 (nếu có cấu hình REDIS_URL).
+ * - Với khóa nhạy cảm bảo mật (img_access:), chỉ fallback vào L1 RAM khi Redis không khả dụng.
  */
 export async function setApiCache<T>(key: string, value: T, ttlMs: number): Promise<void> {
-  setMemoryCache(key, value, ttlMs);
+  const l1TtlMs = Math.min(ttlMs, L1_MAX_TTL_MS);
+  const sensitive = isSecuritySensitiveKey(key);
+  if (!sensitive) {
+    setMemoryCache(key, value, l1TtlMs);
+  }
+
   try {
     const serialized = JSON.stringify(value);
-    await redisSet(key, serialized, ttlMs);
+    const storedInRedis = await redisSet(key, serialized, ttlMs);
+    if (sensitive && !storedInRedis) {
+      setMemoryCache(key, value, l1TtlMs);
+    }
   } catch (err) {
+    if (sensitive) {
+      setMemoryCache(key, value, l1TtlMs);
+    }
     console.warn(`[CACHE WARN] Không thể tuần tự hóa key ${key} lên Redis:`, err);
   }
 }

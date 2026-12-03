@@ -32,6 +32,7 @@ export async function POST(request: NextRequest) {
     const ip = getClientIp(request.headers);
     const normalizedEmail = email.toLowerCase().trim();
     const pwdRateLimitKey = `pwd:login:${ip}:${normalizedEmail}`;
+    const pwdAcctRateLimitKey = `pwd-acct:${normalizedEmail}`;
 
     // Lượt thử được tính nguyên tử TRƯỚC khi kiểm tra mật khẩu: N request song song chỉ có tối đa 5 request được xử lý
     const pwdAttempt = await consumeAttempt(pwdRateLimitKey);
@@ -42,8 +43,17 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Giới hạn theo tài khoản (chống xoay IP brute-force mật khẩu)
+    const pwdAcctAttempt = await consumeAttempt(pwdAcctRateLimitKey);
+    if (!pwdAcctAttempt.allowed) {
+      return NextResponse.json(
+        { error: `Bạn đã nhập sai mật khẩu quá nhiều lần. Vui lòng thử lại sau ${pwdAcctAttempt.retryAfterMinutes} phút.` },
+        { status: 429 }
+      );
+    }
+
     const failedPasswordResponse = () => {
-      if (pwdAttempt.locked) {
+      if (pwdAttempt.locked || pwdAcctAttempt.locked) {
         void logApiAction({
           module: 'Bảo mật tài khoản (Auth)',
           action: 'Khóa đăng nhập do nhập sai mật khẩu 5 lần',
@@ -61,8 +71,9 @@ export async function POST(request: NextRequest) {
           { status: 429 }
         );
       }
+      const remaining = Math.min(pwdAttempt.remaining, pwdAcctAttempt.remaining);
       return NextResponse.json(
-        { error: `Email hoặc mật khẩu không đúng (còn ${pwdAttempt.remaining} lần thử)` },
+        { error: `Email hoặc mật khẩu không đúng (còn ${remaining} lần thử)` },
         { status: 401 }
       );
     };
@@ -167,10 +178,8 @@ export async function POST(request: NextRequest) {
       return failedPasswordResponse();
     }
 
-    // Đăng nhập thành công mật khẩu -> xóa bộ đếm sai mật khẩu
-    await resetAttempts(pwdRateLimitKey);
-
-    // Kiểm tra yêu cầu mã PIN đối với role admin và user, hoặc tài khoản test
+    // Kiểm tra yêu cầu mã PIN đối với role admin và user, hoặc tài khoản test.
+    // KHÔNG reset bộ đếm mật khẩu cho đến khi CẢ mật khẩu lẫn PIN (nếu bắt buộc) đều vượt qua.
     const SECRET_PIN = process.env.UNLOCK_PIN?.trim();
     const isFullAccessRole = user.role === 'admin' || user.role === 'user';
     const shouldRequirePin = (isFullAccessRole || isTestAccount) && Boolean(SECRET_PIN);
@@ -222,15 +231,23 @@ export async function POST(request: NextRequest) {
       await resetAttempts(pinRateLimitKey);
     }
 
+    // Chỉ xóa bộ đếm sai mật khẩu sau khi toàn bộ xác thực (gồm cả PIN nếu có) thành công
+    await Promise.all([
+      resetAttempts(pwdRateLimitKey),
+      resetAttempts(pwdAcctRateLimitKey),
+    ]);
+
+    const isRemembered = Boolean(rememberMe);
     const token = await new SignJWT({
       id: user._id.toString(),
       email: user.email,
       name: user.name,
       role: user.role,
+      rm: isRemembered,
     })
       .setProtectedHeader({ alg: 'HS256' })
       .setIssuedAt()
-      .setExpirationTime(rememberMe ? '7d' : '24h')
+      .setExpirationTime(isRemembered ? '7d' : '24h')
       .sign(getJwtSecret());
 
     const response = NextResponse.json({

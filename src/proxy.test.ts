@@ -86,6 +86,38 @@ describe('proxy.ts (cổng PIN và trang quản trị) — chạy mã thật', (
     assert.equal(ok.status, 200);
   });
 
+  it('SEC-03: từ chối JWT mang scope (upload, site_unlock...) khi dùng làm cookie phiên cho /admin và /products', async () => {
+    const siteToken = await sign({ scope: 'site_unlock' });
+    const uploadToken = await sign({ id: 'a1', email: 'admin@gmail.com', role: 'admin', scope: 'upload' });
+    const emptyScopeToken = await sign({ id: 'a1', role: 'admin', scope: '' });
+    const nullScopeToken = await sign({ id: 'a1', role: 'admin', scope: null });
+
+    for (const badToken of [uploadToken, siteToken, emptyScopeToken, nullScopeToken]) {
+      const adminRes = await proxy(request('/admin', `token=${badToken}; site_access_token=${siteToken}`));
+      assert.ok(isRedirectTo(adminRes, '/'), 'Token có scope phải bị chuyển về /, không được vào /admin hay /api/auth/refresh');
+
+      const productsRes = await proxy(request('/products', `token=${badToken}; site_access_token=${siteToken}`));
+      assert.ok(isRedirectTo(productsRes, '/'), 'Token có scope phải bị chặn khỏi /products');
+    }
+
+    const brokenProducts = await proxy(request('/products', `token=not-a-jwt; site_access_token=${siteToken}`));
+    assert.ok(isRedirectTo(brokenProducts, '/'));
+
+    const expiredProductsToken = await new SignJWT({ id: 'u1', role: 'user' })
+      .setProtectedHeader({ alg: 'HS256' })
+      .setIssuedAt(Math.floor(Date.now() / 1000) - 3600)
+      .setExpirationTime(Math.floor(Date.now() / 1000) - 60)
+      .sign(new TextEncoder().encode(SECRET));
+    const expiredProducts = await proxy(
+      request('/products', `token=${expiredProductsToken}; site_access_token=${siteToken}`)
+    );
+    assert.ok(isRedirectTo(expiredProducts, '/'), 'Token hết hạn phải bị chặn khỏi /products');
+
+    const validSession = await sign({ id: 'u1', role: 'user' });
+    const okProducts = await proxy(request('/products', `token=${validSession}; site_access_token=${siteToken}`));
+    assert.equal(okProducts.status, 200);
+  });
+
   it('khi không cấu hình UNLOCK_PIN thì không chặn', async () => {
     delete process.env.UNLOCK_PIN;
     try {

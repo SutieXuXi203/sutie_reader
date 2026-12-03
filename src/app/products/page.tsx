@@ -222,9 +222,10 @@ export default function ProductsPage() {
     );
 
     const totalPages = Math.ceil(filteredPosts.length / itemsPerPage);
+    const clampedPage = Math.max(1, Math.min(currentPage, Math.max(1, totalPages)));
     const paginatedPosts = filteredPosts.slice(
-        (currentPage - 1) * itemsPerPage,
-        currentPage * itemsPerPage
+        (clampedPage - 1) * itemsPerPage,
+        clampedPage * itemsPerPage
     );
 
     const availableTags = useMemo(() => {
@@ -252,7 +253,7 @@ export default function ProductsPage() {
     }
 
     return (
-        <div className="min-h-screen text-foreground transition-colors pt-20 pb-0 flex flex-col justify-between">
+        <main id="main-content" className="min-h-screen text-foreground transition-colors pt-20 pb-0 flex flex-col justify-between">
             <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full flex-1">
 
                 {/* Posts Card Wrapper */}
@@ -260,8 +261,8 @@ export default function ProductsPage() {
 
                     <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between mb-6 gap-4 border-b border-border/50 pb-4">
                         <div>
-                            <h3 className="text-xs font-bold uppercase tracking-wider text-primary mb-1">Danh mục</h3>
-                            <h2 className="text-base sm:text-lg font-extrabold text-foreground">Quản lý danh sách</h2>
+                            <p className="text-xs font-bold uppercase tracking-wider text-primary mb-1">Danh mục</p>
+                            <h1 className="text-base sm:text-lg font-extrabold text-foreground">Quản lý danh sách</h1>
                         </div>
 
                         <div className="flex flex-col sm:flex-row items-center gap-4 w-full sm:w-auto">
@@ -349,7 +350,7 @@ export default function ProductsPage() {
 
                             <Pagination
                                 className="mt-8"
-                                page={currentPage}
+                                page={clampedPage}
                                 totalPages={totalPages}
                                 onPageChange={setCurrentPage}
                             />
@@ -377,6 +378,6 @@ export default function ProductsPage() {
             )}
 
 
-        </div>
+        </main>
     );
 }

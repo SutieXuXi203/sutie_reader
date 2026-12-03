@@ -8,10 +8,12 @@ import { ensureScrambledImageUrl } from '@/lib/utils';
 import { signImageUrls } from '@/lib/image-signing';
 import { logApiError } from '@/lib/telegramLogger';
 
-type ChapterRow = ChapterContext & { images?: unknown };
+type ChapterRow = ChapterContext & { images?: unknown; content?: unknown };
 
 type ChapterLookup = PostContext & {
   chapters?: ChapterContext[];
+  content?: unknown;
+  images?: unknown;
   target?: ChapterRow | null;
 };
 
@@ -41,6 +43,16 @@ export async function GET(
           accessType: 1,
           sharedWith: 1,
           translator: 1,
+          ...(chapterNumber === 1
+            ? {
+                content: {
+                  $cond: [{ $eq: [{ $size: { $ifNull: ['$chapters', []] } }, 0] }, '$content', ''],
+                },
+                images: {
+                  $cond: [{ $eq: [{ $size: { $ifNull: ['$chapters', []] } }, 0] }, '$images', []],
+                },
+              }
+            : {}),
           chapters: {
             $map: {
               input: { $ifNull: ['$chapters', []] },
@@ -87,7 +99,23 @@ export async function GET(
       );
     }
 
-    const target = post.target;
+    let target = post.target;
+    if (!target && chapterNumber === 1 && (!Array.isArray(post.chapters) || post.chapters.length === 0)) {
+      const legacyContent = typeof post.content === 'string' ? post.content : '';
+      const legacyImages = Array.isArray(post.images) ? post.images : [];
+      if (legacyContent.trim().length > 0 || legacyImages.some((item) => typeof item === 'string' && item.trim().length > 0)) {
+        target = {
+          chapterNumber: 1,
+          title: 'Oneshot',
+          translator: post.translator || '',
+          accessType: 'inherit',
+          sharedWith: [],
+          content: legacyContent,
+          images: legacyImages,
+        };
+      }
+    }
+
     if (!target) {
       return NextResponse.json({ error: 'Không tìm thấy chương' }, { status: 404 });
     }

@@ -29,19 +29,34 @@ export interface AuthUser {
 
 const MIN_JWT_SECRET_LENGTH = 32;
 
-export function getJwtSecret(): Uint8Array {
-  const secret = process.env.JWT_SECRET;
+function encodeJwtSecret(secret: string | undefined, envName: string): Uint8Array {
   if (!secret) {
-    throw new Error('JWT_SECRET environment variable is missing');
+    throw new Error(`${envName} environment variable is missing`);
   }
   if (secret.length < MIN_JWT_SECRET_LENGTH) {
-    const message = `JWT_SECRET must be at least ${MIN_JWT_SECRET_LENGTH} characters`;
+    const message = `${envName} must be at least ${MIN_JWT_SECRET_LENGTH} characters`;
     if (process.env.NODE_ENV === 'production') {
       throw new Error(message);
     }
     console.warn(`[security] ${message}`);
   }
   return new TextEncoder().encode(secret);
+}
+
+export function getJwtSecret(): Uint8Array {
+  return encodeJwtSecret(process.env.JWT_SECRET, 'JWT_SECRET');
+}
+
+/**
+ * Secret ký JWT upload ngắn hạn (`scope: 'upload'`).
+ * Ưu tiên `UPLOAD_JWT_SECRET` để tách khóa khỏi `JWT_SECRET` phiên đăng nhập; nếu chưa cấu hình thì dùng `JWT_SECRET`.
+ */
+export function getUploadJwtSecret(): Uint8Array {
+  const uploadSecret = process.env.UPLOAD_JWT_SECRET;
+  if (uploadSecret && uploadSecret.trim() !== '') {
+    return encodeJwtSecret(uploadSecret, 'UPLOAD_JWT_SECRET');
+  }
+  return getJwtSecret();
 }
 
 export async function createSiteAccessToken(): Promise<string> {
@@ -84,6 +99,10 @@ const getSessionPayload = cache(async (token?: string | null): Promise<SessionPa
 
   try {
     const { payload } = await jwtVerify(token, getJwtSecret());
+    // Chỉ chấp nhận session JWT (không mang claim scope như 'upload' hay 'site_unlock')
+    if (payload.scope !== undefined) {
+      return null;
+    }
     const id =
       typeof payload.id === 'string'
         ? payload.id
@@ -149,17 +168,17 @@ function setUserCache(token: string, user: AuthUser | null, ttlMs: number) {
 export const getCurrentUserFromToken = cache(async (token?: string | null): Promise<AuthUser | null> => {
   if (!token) return null;
 
+  // Kiểm tra Token Blacklist TRƯỚC L1 RAM cache: tránh trả về phiên cũ từ RAM sau khi token bị thu hồi trên instance khác
+  if (await isTokenRevoked(token)) {
+    userMemoryCache.delete(token);
+    return null;
+  }
+
   // L1: RAM Memory Cache
   const now = Date.now();
   const cached = userMemoryCache.get(token);
   if (cached && cached.expiresAt > now) {
     return cached.user;
-  }
-
-  // Kiểm tra Token Blacklist (nếu có Redis)
-  if (await isTokenRevoked(token)) {
-    setUserCache(token, null, 10_000);
-    return null;
   }
 
   // L2: Redis User Session Cache
@@ -219,7 +238,46 @@ export const getCurrentUserFromToken = cache(async (token?: string | null): Prom
   }
 });
 
-export function clearUserCache(userId?: string): void {
+export interface SessionLifetimeOptions {
+  rememberMe: boolean;
+  remainingSeconds?: number;
+  expirationTime: string;
+  cookieMaxAge?: number;
+}
+
+/**
+ * Bảo toàn thời hạn và chế độ rememberMe của phiên gốc khi đúc lại JWT (refresh/đổi hồ sơ),
+ * tránh nâng cấp ngầm cookie phiên tạm (session-only) thành cookie 7 ngày.
+ */
+export function resolveSessionLifetime(payload: {
+  rm?: unknown;
+  exp?: unknown;
+  iat?: unknown;
+}): SessionLifetimeOptions | null {
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  const remainingSeconds =
+    typeof payload.exp === 'number' ? payload.exp - nowSeconds : undefined;
+
+  if (remainingSeconds !== undefined && remainingSeconds <= 0) {
+    return null;
+  }
+
+  const rememberMe =
+    typeof payload.rm === 'boolean'
+      ? payload.rm
+      : typeof payload.exp === 'number' && typeof payload.iat === 'number'
+        ? payload.exp - payload.iat > 24 * 60 * 60
+        : false;
+
+  return {
+    rememberMe,
+    remainingSeconds,
+    expirationTime: remainingSeconds ? `${remainingSeconds}s` : rememberMe ? '7d' : '24h',
+    cookieMaxAge: rememberMe ? (remainingSeconds ?? 60 * 60 * 24 * 7) : undefined,
+  };
+}
+
+export async function clearUserCache(userId?: string): Promise<void> {
   if (!userId) {
     userMemoryCache.clear();
   } else {
@@ -229,7 +287,11 @@ export function clearUserCache(userId?: string): void {
       }
     }
   }
-  void clearRedisUserSessions(userId);
+  try {
+    await clearRedisUserSessions(userId);
+  } catch (err) {
+    console.warn('[AUTH WARN] Không thể xóa session cache trên Redis:', err);
+  }
 }
 
 /**

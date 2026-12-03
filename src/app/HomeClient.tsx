@@ -91,6 +91,7 @@ interface BookmarkItem {
 let cachedPosts: Post[] = [];
 let cachedPostsKey = '';
 let cachedBookmarks: BookmarkItem[] = [];
+let cachedBookmarksKey = '';
 let cachedTags: { _id: string; name: string }[] = [];
 let lastFetchTime = 0;
 
@@ -175,7 +176,9 @@ function HomeContent({ initialPosts = [], initialTags = [] }: HomeContentProps) 
       ? cachedPosts
       : initialPosts;
   const initialTagState = cachedTags.length > 0 ? cachedTags : initialTags;
-  const [bookmarks, setBookmarks] = useState<BookmarkItem[]>(cachedBookmarks);
+  const initialBookmarkState =
+    user?.id && cachedBookmarksKey === currentCacheKey ? cachedBookmarks : [];
+  const [bookmarks, setBookmarks] = useState<BookmarkItem[]>(initialBookmarkState);
   const [posts, setPosts] = useState<Post[]>(initialPostState);
   const [standaloneTags, setStandaloneTags] = useState<{ _id: string; name: string }[]>(initialTagState);
   const [searchTerm, setSearchTerm] = useState('');
@@ -233,7 +236,11 @@ function HomeContent({ initialPosts = [], initialTags = [] }: HomeContentProps) 
   const removeBookmark = useCallback(async (postId: string) => {
     try {
       await fetch(`/api/bookmarks/${postId}`, { method: 'DELETE' });
-      setBookmarks((prev) => prev.filter((b) => b.postId !== postId));
+      setBookmarks((prev) => {
+        const next = prev.filter((b) => b.postId !== postId);
+        cachedBookmarks = next;
+        return next;
+      });
     } catch (error) {
       console.error('Lỗi khi xóa bookmark:', error);
     }
@@ -271,10 +278,10 @@ function HomeContent({ initialPosts = [], initialTags = [] }: HomeContentProps) 
   const [prevUserSync, setPrevUserSync] = useState({ userId, userRole });
   if (prevUserSync.userId !== userId || prevUserSync.userRole !== userRole) {
     setPrevUserSync({ userId, userRole });
+    setBookmarks([]);
     if (userId) {
       setIsLoading(true);
     } else {
-      setBookmarks([]);
       if (initialPosts.length > 0) {
         setPosts(initialPosts);
         setStandaloneTags(initialTags);
@@ -288,13 +295,16 @@ function HomeContent({ initialPosts = [], initialTags = [] }: HomeContentProps) 
   useEffect(() => {
     let cancelled = false;
 
-    const loadBookmarks = async () => {
+    const loadBookmarks = async (expectedKey: string) => {
       try {
         const res = await fetch('/api/bookmarks');
-        if (res.ok) {
+        if (res.ok && !cancelled) {
           const data = await res.json();
-          cachedBookmarks = data;
-          if (!cancelled) setBookmarks(data);
+          if (!cancelled) {
+            cachedBookmarks = data;
+            cachedBookmarksKey = expectedKey;
+            setBookmarks(data);
+          }
         }
       } catch (error) {
         console.error('Lỗi khi tải bookmarks:', error);
@@ -330,7 +340,10 @@ function HomeContent({ initialPosts = [], initialTags = [] }: HomeContentProps) 
       prevUserIdRef.current = userId;
       prevUserRoleRef.current = userRole;
       if (userId) {
-        void loadBookmarks();
+        void loadBookmarks(currentCacheKey);
+      } else {
+        cachedBookmarks = [];
+        cachedBookmarksKey = '';
       }
       if (initialPostState.length === 0) {
         void loadPosts(currentCacheKey);
@@ -349,13 +362,13 @@ function HomeContent({ initialPosts = [], initialTags = [] }: HomeContentProps) 
       prevUserRoleRef.current = userRole;
       cachedPosts = [];
       cachedPostsKey = '';
+      cachedBookmarks = [];
+      cachedBookmarksKey = '';
       lastFetchTime = 0;
       if (userId) {
-        cachedBookmarks = [];
-        void loadBookmarks();
+        void loadBookmarks(currentCacheKey);
         void loadPosts(currentCacheKey);
       } else {
-        cachedBookmarks = [];
         if (initialPosts.length === 0) {
           void loadPosts(currentCacheKey);
         }
@@ -460,9 +473,10 @@ function HomeContent({ initialPosts = [], initialTags = [] }: HomeContentProps) 
   }, [normalizedSearch, posts, searchablePosts, sortOption]);
 
   const totalPages = Math.ceil(filteredPosts.length / itemsPerPage);
+  const clampedPage = Math.max(1, Math.min(currentPage, Math.max(1, totalPages)));
   const paginatedPosts = filteredPosts.slice(
-    (currentPage - 1) * itemsPerPage,
-    currentPage * itemsPerPage
+    (clampedPage - 1) * itemsPerPage,
+    clampedPage * itemsPerPage
   );
 
   const availableTags = useMemo(() => {
@@ -524,12 +538,12 @@ function HomeContent({ initialPosts = [], initialTags = [] }: HomeContentProps) 
       >
         {/* Background kẻ caro đặc trưng của dự án đồng đều, không bị lệch sáng */}
         <div className="absolute inset-0 pointer-events-none z-0 overflow-hidden" aria-hidden="true">
-          <div className="absolute inset-0 bg-[radial-gradient(circle_at_1px_1px,theme(colors.primary)_1px,transparent_0)] bg-[size:28px_28px] opacity-[0.08] dark:opacity-[0.07]" />
-          <div className="absolute inset-0 bg-[linear-gradient(90deg,theme(colors.foreground)_1px,transparent_1px),linear-gradient(theme(colors.foreground)_1px,transparent_1px)] bg-[size:180px_180px] opacity-[0.05] dark:opacity-[0.055]" />
+          <div className="absolute inset-0 bg-[radial-gradient(circle_at_1px_1px,var(--primary)_1px,transparent_0)] bg-[size:28px_28px] opacity-[0.08] dark:opacity-[0.07]" />
+          <div className="absolute inset-0 bg-[linear-gradient(90deg,var(--foreground)_1px,transparent_1px),linear-gradient(var(--foreground)_1px,transparent_1px)] bg-[size:180px_180px] opacity-[0.05] dark:opacity-[0.055]" />
         </div>
 
         {/* Hiển thị trực tiếp popup đăng nhập / đăng ký trên màn hình */}
-        <AuthDialog open={isAuthDialogOpen} onOpenChange={setIsAuthDialogOpen} />
+        <AuthDialog open={isAuthDialogOpen} onOpenChange={setIsAuthDialogOpen} showCloseButton={false} />
       </div>
     );
   }
@@ -538,13 +552,13 @@ function HomeContent({ initialPosts = [], initialTags = [] }: HomeContentProps) 
     <div className="min-h-screen text-foreground relative selection:bg-primary/30 selection:text-primary-foreground dark:selection:bg-primary/20 pt-20 pb-0 flex flex-col justify-between">
       <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full flex-1">
 
-        <div id="main-content" className="space-y-8">
+        <main id="main-content" className="space-y-8">
 
           {user && bookmarks.length > 0 && (
             <div className="reveal border border-border rounded-[8px] bg-card p-5 md:p-6 shadow-sm">
               <div className="flex items-center gap-2 mb-4">
                 <AnimatedBookmarkCheck className="w-4 h-4 text-primary" />
-                <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">Đang đọc dở</h3>
+                <h2 className="text-xs font-bold uppercase tracking-wider text-foreground">Đang đọc dở</h2>
               </div>
 
               <div className="flex gap-4 overflow-x-auto pb-2 no-scrollbar">
@@ -553,8 +567,9 @@ function HomeContent({ initialPosts = [], initialTags = [] }: HomeContentProps) 
                   return (
                     <div key={bm._id} className="group relative flex-shrink-0 w-[240px] sm:w-[280px] bg-card border border-border rounded-[8px] overflow-hidden hover:border-primary/50 transition-all shadow-sm">
                       <button
+                        type="button"
                         onClick={(e) => { e.preventDefault(); e.stopPropagation(); removeBookmark(bm.postId); }}
-                        className="absolute top-2 right-2 z-10 w-7 h-7 md:top-2.5 md:right-2.5 md:w-5 md:h-5 rounded-full bg-black/60 text-white/80 hover:text-white hover:bg-destructive/80 flex items-center justify-center opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 transition-all cursor-pointer border-0"
+                        className="absolute top-2 right-2 z-10 w-7 h-7 md:top-2.5 md:right-2.5 md:w-6 md:h-6 rounded-full bg-black/60 text-white/80 hover:text-white hover:bg-destructive/80 flex items-center justify-center opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 transition-all cursor-pointer border-0"
                         title="Xóa đánh dấu"
                         aria-label="Xóa đánh dấu"
                       >
@@ -594,7 +609,7 @@ function HomeContent({ initialPosts = [], initialTags = [] }: HomeContentProps) 
                         </div>
 
                         <div className="p-3">
-                          <h4 className="text-xs font-bold text-foreground line-clamp-1 mb-1">{bm.post.title}</h4>
+                          <h3 className="text-xs font-bold text-foreground line-clamp-1 mb-1">{bm.post.title}</h3>
                           <p className="text-[10px] text-muted-foreground mb-3">{bm.post.author}</p>
                           <div className="h-1 bg-secondary rounded-full overflow-hidden">
                             <div
@@ -621,8 +636,8 @@ function HomeContent({ initialPosts = [], initialTags = [] }: HomeContentProps) 
             <div className="reveal border border-border rounded-[8px] bg-card p-5 md:p-6 shadow-sm">
               <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between mb-6 gap-3.5 sm:gap-4 border-b border-border/50 pb-4">
                 <div className="shrink-0">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-primary mb-1">Thư viện</h3>
-                  <h2 className="text-base sm:text-lg font-extrabold text-foreground font-sans">Danh sách truyện</h2>
+                  <p className="text-xs font-bold uppercase tracking-wider text-primary mb-1">Thư viện</p>
+                  <h1 className="text-base sm:text-lg font-extrabold text-foreground font-sans">Danh sách truyện</h1>
                 </div>
 
                 <div className="w-full lg:w-auto flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-2.5">
@@ -771,7 +786,7 @@ function HomeContent({ initialPosts = [], initialTags = [] }: HomeContentProps) 
 
                   <Pagination
                     className="mt-8"
-                    page={currentPage}
+                    page={clampedPage}
                     totalPages={totalPages}
                     onPageChange={setCurrentPage}
                   />
@@ -780,7 +795,7 @@ function HomeContent({ initialPosts = [], initialTags = [] }: HomeContentProps) 
             </div>
           )}
 
-        </div>
+        </main>
       </div>
 
 

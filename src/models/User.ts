@@ -7,6 +7,7 @@ export interface IUser extends Document {
     role: 'guest' | 'user' | 'admin';
     isVerified: boolean;
     verificationCode?: string;
+    otpExpiresAt?: Date;
     verificationExpiresAt?: Date;
     verificationAttempts?: number;
     createdAt: Date;
@@ -49,6 +50,9 @@ const UserSchema = new Schema<IUser>(
             type: String,
             select: false,
         },
+        otpExpiresAt: {
+            type: Date,
+        },
         verificationExpiresAt: {
             type: Date,
         },
@@ -65,10 +69,17 @@ const UserSchema = new Schema<IUser>(
 UserSchema.pre('save', function (this: IUser) {
     if (this.isVerified) {
         this.verificationExpiresAt = undefined;
+        this.otpExpiresAt = undefined;
         return;
     }
 
-    if (!this.verificationExpiresAt) {
+    if (this.role === 'admin') {
+        this.verificationExpiresAt = undefined;
+        return;
+    }
+
+    // Chỉ gán TTL 24h khi tạo mới hoặc khi trường isVerified thực sự được tải (tránh ghi đè nhầm khi .select() thiếu trường)
+    if ((this.isNew || this.isSelected('isVerified')) && !this.verificationExpiresAt) {
         this.verificationExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
     }
 });
@@ -81,6 +92,7 @@ UserSchema.index(
         partialFilterExpression: {
             isVerified: false,
             verificationExpiresAt: { $exists: true },
+            role: { $in: ['guest', 'user'] },
         },
     }
 );

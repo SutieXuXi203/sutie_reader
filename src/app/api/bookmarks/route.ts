@@ -111,16 +111,16 @@ export async function GET(request: NextRequest) {
                                 input: { $ifNull: ['$chapters', []] },
                                 as: 'c',
                                 in: {
-                                    chapterNumber: '$c.chapterNumber',
-                                    accessType: '$c.accessType',
-                                    sharedWith: '$c.sharedWith',
+                                    chapterNumber: '$$c.chapterNumber',
+                                    accessType: '$$c.accessType',
+                                    sharedWith: '$$c.sharedWith',
                                 },
                             },
                         },
                         coverImage: {
                             $ifNull: [
-                                { $arrayElemAt: [{ $arrayElemAt: ['$chapters.images', 0] }, 0] },
                                 { $arrayElemAt: ['$images', 0] },
+                                { $arrayElemAt: [{ $arrayElemAt: ['$chapters.images', 0] }, 0] },
                             ],
                         },
                     },

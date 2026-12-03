@@ -5,11 +5,38 @@ import { connectDB } from '@/lib/db';
 import { Post } from '@/models/Post';
 import { User } from '@/models/User';
 import { getAuthUser, isAdmin } from '@/lib/auth';
+import { canViewChapter, type ChapterContext, type PostContext } from '@/lib/permissions';
 import { invalidateApiCache } from '@/lib/api-cache';
 import { logApiError, logApiAction } from '@/lib/telegramLogger';
 import { z } from 'zod';
 
-const emailSchema = z.string().trim().toLowerCase().email('Email không hợp lệ');
+const emailSchema = z.string().trim().toLowerCase().email('Email không hợp lệ').max(254, 'Email quá dài');
+
+function parseOptionalPositiveChapterNumber(
+  value: unknown
+): { provided: boolean; valid: boolean; value: number | null } {
+  if (value === undefined || value === null) {
+    return { provided: false, valid: true, value: null };
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!/^[1-9]\d*$/.test(trimmed)) {
+      return { provided: true, valid: false, value: null };
+    }
+    const parsed = Number(trimmed);
+    if (!Number.isSafeInteger(parsed) || parsed < 1) {
+      return { provided: true, valid: false, value: null };
+    }
+    return { provided: true, valid: true, value: parsed };
+  }
+  if (typeof value === 'number') {
+    if (!Number.isSafeInteger(value) || value < 1) {
+      return { provided: true, valid: false, value: null };
+    }
+    return { provided: true, valid: true, value: value };
+  }
+  return { provided: true, valid: false, value: null };
+}
 
 export async function GET(
   request: NextRequest,
@@ -70,7 +97,13 @@ export async function GET(
       };
     });
 
-    const mappedChapters = (post.chapters || []).map((ch) => {
+    const visibleChapters = isUserAdmin
+      ? (post.chapters || [])
+      : (post.chapters || []).filter(
+          (ch) => canViewChapter(user, post as PostContext, ch as ChapterContext).allowed
+        );
+
+    const mappedChapters = visibleChapters.map((ch) => {
       const chShared = (ch.sharedWith || []).map((s) => {
         const uInfo = userMap.get(s.email.toLowerCase());
         return {
@@ -165,9 +198,13 @@ export async function POST(
       return NextResponse.json({ error: 'ID truyện không hợp lệ' }, { status: 400 });
     }
 
-    let body;
+    let body: Record<string, unknown>;
     try {
-      body = await request.json();
+      const parsedBody: unknown = await request.json();
+      if (!parsedBody || typeof parsedBody !== 'object' || Array.isArray(parsedBody)) {
+        return NextResponse.json({ error: 'Dữ liệu JSON không hợp lệ' }, { status: 400 });
+      }
+      body = parsedBody as Record<string, unknown>;
     } catch {
       // Body không phải JSON hợp lệ là lỗi của client (400), không phải lỗi hệ thống (500)
       return NextResponse.json({ error: 'Dữ liệu JSON không hợp lệ' }, { status: 400 });
@@ -226,50 +263,70 @@ export async function POST(
         return NextResponse.json({ error: 'Địa chỉ email không đúng định dạng' }, { status: 400 });
       }
       const targetEmail = emailParse.data;
-      const chapterNumber = typeof body.chapterNumber === 'number' && body.chapterNumber > 0
-        ? Math.floor(body.chapterNumber)
-        : null;
-
-      const post = await Post.findById(id);
-      if (!post) {
-        return NextResponse.json({ error: 'Không tìm thấy truyện' }, { status: 404 });
+      const chapterParse = parseOptionalPositiveChapterNumber(body.chapterNumber);
+      if (!chapterParse.valid) {
+        return NextResponse.json({ error: 'Số chương không hợp lệ' }, { status: 400 });
       }
+      const chapterNumber = chapterParse.value;
 
       const existingUser = await User.findOne({ email: targetEmail }).select('_id name avatar').lean();
       const shareItem = {
-        userId: existingUser?._id,
+        ...(existingUser?._id ? { userId: existingUser._id } : {}),
         email: targetEmail,
         role: 'viewer' as const,
         addedAt: new Date(),
       };
 
-      if (chapterNumber) {
-        // Cấp quyền cho chương cụ thể
-        const targetChap = (post.chapters || []).find((c) => c.chapterNumber === chapterNumber);
-        if (!targetChap) {
-          return NextResponse.json({ error: `Không tìm thấy chương ${chapterNumber}` }, { status: 404 });
+      if (chapterNumber !== null) {
+        // Cấp quyền nguyên tử cho chương cụ thể ($elemMatch đảm bảo $ne kiểm tra đúng chương mục tiêu)
+        const updateResult = await Post.updateOne(
+          {
+            _id: id,
+            chapters: {
+              $elemMatch: {
+                chapterNumber,
+                'sharedWith.email': { $ne: targetEmail },
+              },
+            },
+          },
+          { $addToSet: { 'chapters.$.sharedWith': shareItem } }
+        );
+
+        if (updateResult.matchedCount === 0) {
+          const hasChapter = await Post.exists({ _id: id, 'chapters.chapterNumber': chapterNumber });
+          if (hasChapter) {
+            return NextResponse.json({ error: `Email này đã có quyền đọc Chương ${chapterNumber}` }, { status: 400 });
+          }
+          const hasPost = await Post.exists({ _id: id });
+          return NextResponse.json(
+            { error: hasPost ? `Không tìm thấy chương ${chapterNumber}` : 'Không tìm thấy truyện' },
+            { status: 404 }
+          );
         }
-        if (!Array.isArray(targetChap.sharedWith)) {
-          targetChap.sharedWith = [];
-        }
-        if (targetChap.sharedWith.some((s) => s.email === targetEmail)) {
-          return NextResponse.json({ error: `Email này đã có quyền đọc Chương ${chapterNumber}` }, { status: 400 });
-        }
-        targetChap.sharedWith.push(shareItem);
       } else {
-        // Cấp quyền cho toàn bộ truyện
-        if (!Array.isArray(post.sharedWith)) {
-          post.sharedWith = [];
+        // Cấp quyền nguyên tử cho toàn bộ truyện
+        const updateResult = await Post.updateOne(
+          { _id: id, 'sharedWith.email': { $ne: targetEmail } },
+          { $addToSet: { sharedWith: shareItem } }
+        );
+
+        if (updateResult.matchedCount === 0) {
+          const hasPost = await Post.exists({ _id: id });
+          if (!hasPost) {
+            return NextResponse.json({ error: 'Không tìm thấy truyện' }, { status: 404 });
+          }
+          return NextResponse.json(
+            { error: 'Email này đã có trong danh sách được cấp quyền toàn bộ truyện' },
+            { status: 400 }
+          );
         }
-        if (post.sharedWith.some((s) => s.email === targetEmail)) {
-          return NextResponse.json({ error: 'Email này đã có trong danh sách được cấp quyền toàn bộ truyện' }, { status: 400 });
-        }
-        post.sharedWith.push(shareItem);
       }
 
-      await post.save();
-      await invalidateApiCache('posts:');
-      await invalidateApiCache('img_access:');
+      await Promise.all([
+        invalidateApiCache('posts:'),
+        invalidateApiCache('img_access:'),
+        invalidateApiCache('admin:shares'),
+      ]);
 
       // Ghi nhận log chia sẻ quyền đọc lên Telegram
       const authUser = await getAuthUser(request);
@@ -331,37 +388,44 @@ export async function DELETE(
 
     const searchEmail = request.nextUrl.searchParams.get('email');
     const searchChapterNum = request.nextUrl.searchParams.get('chapterNumber');
-    let targetEmail = searchEmail;
-    let targetChapterNumber = searchChapterNum && Number(searchChapterNum) > 0 ? Math.floor(Number(searchChapterNum)) : null;
+    let rawEmail: unknown = searchEmail;
+    let rawChapterNum: unknown = searchChapterNum;
 
-    if (!targetEmail) {
+    if (searchEmail === null) {
+      let body: Record<string, unknown>;
       try {
-        let body;
-        try {
-          body = await request.json();
-        } catch {
-          // Body không phải JSON hợp lệ là lỗi của client (400), không phải lỗi hệ thống (500)
+        const parsedBody: unknown = await request.json();
+        if (!parsedBody || typeof parsedBody !== 'object' || Array.isArray(parsedBody)) {
           return NextResponse.json({ error: 'Dữ liệu JSON không hợp lệ' }, { status: 400 });
         }
-        targetEmail = body?.email;
-        if (typeof body?.chapterNumber === 'number' && body.chapterNumber > 0) {
-          targetChapterNumber = Math.floor(body.chapterNumber);
-        }
+        body = parsedBody as Record<string, unknown>;
       } catch {
-        // ignore
+        // Body không phải JSON hợp lệ là lỗi của client (400), không phải lỗi hệ thống (500)
+        return NextResponse.json({ error: 'Dữ liệu JSON không hợp lệ' }, { status: 400 });
+      }
+      rawEmail = body.email;
+      if (rawChapterNum === null) {
+        rawChapterNum = body.chapterNumber;
       }
     }
 
-    if (!targetEmail || typeof targetEmail !== 'string') {
-      return NextResponse.json({ error: 'Email cần xóa là bắt buộc' }, { status: 400 });
+    const emailParse = emailSchema.safeParse(rawEmail);
+    if (!emailParse.success) {
+      return NextResponse.json({ error: 'Email cần xóa không hợp lệ' }, { status: 400 });
     }
+    const normalizedEmail = emailParse.data;
 
-    const normalizedEmail = targetEmail.trim().toLowerCase();
+    const chapterParse = parseOptionalPositiveChapterNumber(rawChapterNum);
+    if (!chapterParse.valid) {
+      return NextResponse.json({ error: 'Số chương không hợp lệ' }, { status: 400 });
+    }
+    const targetChapterNumber = chapterParse.value;
 
     await connectDB();
-    
-    if (targetChapterNumber) {
-      await Post.updateOne(
+
+    let updateResult;
+    if (targetChapterNumber !== null) {
+      updateResult = await Post.updateOne(
         { _id: id, 'chapters.chapterNumber': targetChapterNumber },
         {
           $pull: {
@@ -370,7 +434,7 @@ export async function DELETE(
         }
       );
     } else {
-      await Post.updateOne(
+      updateResult = await Post.updateOne(
         { _id: id },
         {
           $pull: {
@@ -382,8 +446,23 @@ export async function DELETE(
       );
     }
 
-    await invalidateApiCache('posts:');
-    await invalidateApiCache('img_access:');
+    if (updateResult.matchedCount === 0) {
+      return NextResponse.json(
+        {
+          error:
+            targetChapterNumber !== null
+              ? `Không tìm thấy truyện hoặc chương ${targetChapterNumber}`
+              : 'Không tìm thấy truyện',
+        },
+        { status: 404 }
+      );
+    }
+
+    await Promise.all([
+      invalidateApiCache('posts:'),
+      invalidateApiCache('img_access:'),
+      invalidateApiCache('admin:shares'),
+    ]);
 
     // Ghi nhận log gỡ quyền đọc lên Telegram
     const authUser = await getAuthUser(request);

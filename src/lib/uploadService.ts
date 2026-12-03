@@ -1,5 +1,19 @@
 import imageCompression from 'browser-image-compression';
-import { getOptimizedImageUrl } from '@/lib/utils';
+import { extractDriveImageId } from '@/lib/utils';
+
+/**
+ * Chuyển URL ảnh từ Worker thành đường dẫn nội bộ sạch `/api/image/<id>` để lưu vào DB
+ * (không gắn `?v=2&thumb=1` hay làm lộ domain Worker). UI sẽ gắn `?thumb=1` hoặc `pid` khi hiển thị.
+ */
+const toStoredImageUrl = (rawUrl: string): string => {
+  const trimmed = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+  if (!trimmed) return '';
+  const imageId = extractDriveImageId(trimmed);
+  if (imageId) {
+    return `/api/image/${encodeURIComponent(imageId)}`;
+  }
+  return trimmed;
+};
 
 const fetchUploadToken = async (): Promise<string> => {
   const tokenRes = await fetch('/api/auth/token');
@@ -223,7 +237,7 @@ export const uploadImages = async (
   await Promise.all(runners);
 
   // Giữ đúng thứ tự trang như danh sách file người dùng đã sắp xếp
-  return urlsByBatch.flat().map(getOptimizedImageUrl);
+  return urlsByBatch.flat().map(toStoredImageUrl);
 };
 
 export const processBackgroundChapterSave = async (
@@ -307,5 +321,5 @@ export const syncDriveImages = async (
   }
 
   const { urls } = await res.json();
-  return (urls as string[]).map(getOptimizedImageUrl);
+  return (urls as string[]).map(toStoredImageUrl);
 };

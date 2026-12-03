@@ -11,6 +11,7 @@ import { signImageUrls } from '@/lib/image-signing';
 import { normalizeImages } from '@/lib/imageUrls';
 import { collectImageIds } from '@/lib/imageIds';
 import { sendTelegramMessage, formatters, logApiError } from '@/lib/telegram';
+import { updatePostSchema } from '@/lib/validations';
 import { revalidatePath } from 'next/cache';
 
 export const maxDuration = 60;
@@ -75,7 +76,27 @@ const normalizeChapter = (
       ? (raw.accessType as 'inherit' | 'restricted' | 'public')
       : 'inherit';
 
-  const sharedWith = Array.isArray(raw.sharedWith) ? raw.sharedWith : [];
+  const sharedWith = Array.isArray(raw.sharedWith)
+    ? raw.sharedWith
+        .filter((s): s is { email?: unknown; userId?: unknown; addedAt?: unknown } =>
+          Boolean(s && typeof s === 'object' && typeof (s as { email?: unknown }).email === 'string' && (s as { email: string }).email.trim())
+        )
+        .map((s) => {
+          const userId = typeof s.userId === 'string' && s.userId.trim() ? s.userId.trim() : undefined;
+          const addedAt =
+            s.addedAt instanceof Date
+              ? s.addedAt
+              : typeof s.addedAt === 'string' && s.addedAt.trim()
+                ? new Date(s.addedAt)
+                : undefined;
+          return {
+            email: String(s.email).trim().toLowerCase(),
+            ...(userId ? { userId } : {}),
+            role: 'viewer' as const,
+            ...(addedAt && !Number.isNaN(addedAt.getTime()) ? { addedAt } : {}),
+          };
+        })
+    : [];
 
   return {
     ...(raw._id ? { _id: String(raw._id) } : {}),
@@ -87,6 +108,17 @@ const normalizeChapter = (
     accessType,
     sharedWith,
   };
+};
+
+const findMatchingChapter = (
+  chapters: NormalizedPostChapter[],
+  target: Pick<NormalizedPostChapter, '_id' | 'chapterNumber'>
+): NormalizedPostChapter | undefined => {
+  if (target._id) {
+    const targetId = String(target._id);
+    return chapters.find((c) => Boolean(c._id) && String(c._id) === targetId);
+  }
+  return chapters.find((c) => c.chapterNumber === target.chapterNumber);
 };
 
 const dedupeAndSortChapters = (
@@ -527,7 +559,7 @@ function computeStoryUpdateDiff(
 
   // Detailed chapter changes
   for (const nextChap of nextChapters) {
-    const currChap = currentChapters.find((c) => c.chapterNumber === nextChap.chapterNumber);
+    const currChap = findMatchingChapter(currentChapters, nextChap);
     if (!currChap) continue;
 
     const currTitle = (currChap.title || '').trim();
@@ -595,11 +627,14 @@ export async function PUT(
       // Body không phải JSON hợp lệ là lỗi của client (400), không phải lỗi hệ thống (500)
       return NextResponse.json({ error: 'Dữ liệu JSON không hợp lệ' }, { status: 400 });
     }
-    const rawTitle = typeof payload?.title === 'string' ? payload.title.trim() : '';
-    const title = rawTitle.slice(0, 100);
-    if (!title) {
-      return NextResponse.json({ error: 'Tiêu đề là bắt buộc' }, { status: 400 });
+
+    const parseResult = updatePostSchema.safeParse(payload);
+    if (!parseResult.success) {
+      const firstError = parseResult.error.issues[0]?.message || 'Dữ liệu bài viết không hợp lệ';
+      return NextResponse.json({ error: firstError }, { status: 400 });
     }
+    const data = parseResult.data;
+    const title = data.title;
 
     const existingPost = await Post.findById(id);
     if (!existingPost) {
@@ -607,8 +642,8 @@ export async function PUT(
     }
 
     // Phát hiện ghi đè: nếu client gửi `expectedUpdatedAt` mà bài đã bị sửa bởi người/tiến trình khác -> 409
-    if (typeof payload?.expectedUpdatedAt === 'string' && existingPost.updatedAt) {
-      const expected = new Date(payload.expectedUpdatedAt).getTime();
+    if (typeof data.expectedUpdatedAt === 'string' && existingPost.updatedAt) {
+      const expected = new Date(data.expectedUpdatedAt).getTime();
       if (!Number.isNaN(expected) && expected !== existingPost.updatedAt.getTime()) {
         return NextResponse.json(
           { error: 'Bài viết đã được người khác cập nhật. Vui lòng tải lại trang rồi thử lại.' },
@@ -617,21 +652,25 @@ export async function PUT(
       }
     }
 
-    const normalizedTags = normalizeTags(payload?.tags);
+    const normalizedTags = normalizeTags(data.tags);
     const normalizedAuthor =
-      typeof payload?.author === 'string' && payload.author.trim()
-        ? payload.author.trim()
+      typeof data.author === 'string' && data.author
+        ? data.author
         : 'Không rõ tác giả';
     const normalizedTranslator =
-      typeof payload?.translator === 'string'
-        ? payload.translator.trim().slice(0, 100)
+      typeof data.translator === 'string'
+        ? data.translator
         : (typeof existingPost.translator === 'string' ? existingPost.translator : '');
     const currentChapters = getPostChapters(existingPost.toObject());
     let nextChapters = [...currentChapters];
 
-    if (Array.isArray(payload?.chapters)) {
-      const normalizedIncoming = payload.chapters
-        .map((chapter: IncomingChapter, index: number) =>
+    const hasLegacyPayload =
+      (!Array.isArray(data.chapters) || data.chapters.length === 0) &&
+      (typeof data.content === 'string' || Array.isArray(data.images));
+
+    if (Array.isArray(data.chapters) && !(data.chapters.length === 0 && hasLegacyPayload)) {
+      const normalizedIncoming = data.chapters
+        .map((chapter, index: number) =>
           normalizeChapter(chapter, index)
         )
         .filter((chapter: NormalizedPostChapter | null): chapter is NormalizedPostChapter => chapter !== null);
@@ -644,11 +683,7 @@ export async function PUT(
       }
 
       nextChapters = dedupeAndSortChapters(normalizedIncoming).map((nextChap) => {
-        const currChap = currentChapters.find(
-          (c: NormalizedPostChapter) =>
-            c.chapterNumber === nextChap.chapterNumber ||
-            (nextChap._id && c._id && String(c._id) === String(nextChap._id))
-        );
+        const currChap = findMatchingChapter(currentChapters, nextChap);
         const sharedWith =
           Array.isArray(nextChap.sharedWith) && nextChap.sharedWith.length > 0
             ? nextChap.sharedWith
@@ -661,21 +696,29 @@ export async function PUT(
       });
     }
 
-    const hasLegacyPayload =
-      (!Array.isArray(payload?.chapters) || payload.chapters.length === 0) &&
-      (typeof payload?.content === 'string' || Array.isArray(payload?.images));
     if (hasLegacyPayload) {
-      const firstChapterNumber = nextChapters[0]?.chapterNumber || 1;
-      const firstChapterTitle = nextChapters[0]?.title || `Chuong ${firstChapterNumber}`;
+      const existingFirstChapter = nextChapters[0];
+      const firstChapterNumber = existingFirstChapter?.chapterNumber || 1;
+      const firstChapterTitle = existingFirstChapter?.title || `Chuong ${firstChapterNumber}`;
       const mergedFirstChapter = normalizeChapter(
         {
+          ...(existingFirstChapter?._id ? { _id: existingFirstChapter._id } : {}),
           title: firstChapterTitle,
           chapterNumber: firstChapterNumber,
-          content: payload?.content,
-          images: payload?.images,
-          translator: typeof payload?.translator === 'string' ? payload.translator : '',
-          accessType: typeof payload?.accessType === 'string' ? payload.accessType : 'inherit',
-          sharedWith: Array.isArray(payload?.sharedWith) ? payload.sharedWith : [],
+          content: data.content,
+          images: data.images,
+          translator:
+            typeof data.translator === 'string'
+              ? data.translator
+              : existingFirstChapter?.translator || '',
+          accessType:
+            typeof data.accessType === 'string'
+              ? data.accessType
+              : existingFirstChapter?.accessType || 'inherit',
+          sharedWith:
+            Array.isArray(data.sharedWith) && data.sharedWith.length > 0
+              ? data.sharedWith
+              : existingFirstChapter?.sharedWith || [],
         },
         0
       );
@@ -700,7 +743,7 @@ export async function PUT(
 
     const chapterTitleChanges: { chapterNumber: number; oldTitle: string; newTitle: string }[] = [];
     for (const nextChap of nextChapters) {
-      const currChap = currentChapters.find((c: NormalizedPostChapter) => c.chapterNumber === nextChap.chapterNumber);
+      const currChap = findMatchingChapter(currentChapters, nextChap);
       if (currChap && currChap.title !== nextChap.title) {
         chapterTitleChanges.push({ chapterNumber: currChap.chapterNumber, oldTitle: currChap.title, newTitle: nextChap.title });
       }
@@ -727,8 +770,8 @@ export async function PUT(
       imageIds: collectImageIds(firstChapter?.images, nextChapters),
     };
 
-    if (typeof payload?.description === 'string') {
-      updatePayload.description = payload.description.trim().slice(0, 300);
+    if (typeof data.description === 'string') {
+      updatePayload.description = data.description;
     }
 
     // So sánh-và-ghi theo updatedAt đã đọc: nếu có tiến trình khác ghi xen giữa (vd. thêm chương) thì không ghi đè mất dữ liệu
@@ -748,7 +791,7 @@ export async function PUT(
     }
 
     // Gửi thông báo Telegram trực tiếp nếu không có tác vụ upload ảnh từ client (đảm bảo hoàn thành trước khi response kết thúc trên serverless)
-    const hasUploadTask = payload?.hasUploadTask === true;
+    const hasUploadTask = data.hasUploadTask === true;
     if (!hasUploadTask) {
       try {
         const changes = computeStoryUpdateDiff(
@@ -770,28 +813,36 @@ export async function PUT(
 
     // Các tác vụ Google Drive chạy nền qua after() của Next.js
     if (titleChanged || chapterTitleChanges.length > 0) {
-      after(async () => {
-        if (titleChanged) {
-          console.log(`Bắt đầu đổi tên folder Drive từ "${existingPost.title}" sang "${title}"...`);
-          try {
-            await renameDriveFolder(id, existingPost.title, title);
-          } catch (err) {
-            console.warn('Lỗi khi đổi tên folder Drive:', err);
+      try {
+        after(async () => {
+          if (titleChanged) {
+            console.log(`Bắt đầu đổi tên folder Drive từ "${existingPost.title}" sang "${title}"...`);
+            try {
+              await renameDriveFolder(id, existingPost.title, title);
+            } catch (err) {
+              console.warn('Lỗi khi đổi tên folder Drive:', err);
+            }
           }
-        }
 
-        for (const change of chapterTitleChanges) {
-          console.log(`Bắt đầu đổi tên thư mục chương từ "${change.oldTitle}" sang "${change.newTitle}"...`);
-          try {
-            await renameDriveChapterFolder(id, title, change.oldTitle, change.newTitle, change.chapterNumber);
-          } catch (err) {
-            console.warn('Lỗi khi đổi tên thư mục chương Drive:', err);
+          for (const change of chapterTitleChanges) {
+            console.log(`Bắt đầu đổi tên thư mục chương từ "${change.oldTitle}" sang "${change.newTitle}"...`);
+            try {
+              await renameDriveChapterFolder(id, title, change.oldTitle, change.newTitle, change.chapterNumber);
+            } catch (err) {
+              console.warn('Lỗi khi đổi tên thư mục chương Drive:', err);
+            }
           }
-        }
-      });
+        });
+      } catch {
+        // ignore outside Next request cache/after context (e.g. unit/integration tests)
+      }
     }
 
-    await invalidateApiCache('posts:');
+    await Promise.all([
+      invalidateApiCache('posts:'),
+      invalidateApiCache('img_access:'),
+      invalidateApiCache('admin:shares'),
+    ]);
     try {
       revalidatePath(`/posts/${id}`);
       revalidatePath('/');
@@ -854,15 +905,23 @@ export async function DELETE(
     }
 
     // Chạy xóa folder Google Drive trong background qua after()
-    after(async () => {
-      try {
-        await deleteDriveFolder(id, deletedPost.title);
-      } catch (err) {
-        console.warn('Lỗi khi xóa folder Drive:', err);
-      }
-    });
+    try {
+      after(async () => {
+        try {
+          await deleteDriveFolder(id, deletedPost.title);
+        } catch (err) {
+          console.warn('Lỗi khi xóa folder Drive:', err);
+        }
+      });
+    } catch {
+      // ignore outside Next request cache/after context (e.g. unit/integration tests)
+    }
 
-    await invalidateApiCache('posts:');
+    await Promise.all([
+      invalidateApiCache('posts:'),
+      invalidateApiCache('img_access:'),
+      invalidateApiCache('admin:shares'),
+    ]);
     try {
       revalidatePath(`/posts/${id}`);
       revalidatePath('/');

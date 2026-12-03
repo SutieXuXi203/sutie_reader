@@ -4,7 +4,19 @@ import path from "node:path";
 const ROOT = process.cwd();
 const SCAN_ROOT = path.join(ROOT, "src");
 const EXTENSIONS = new Set([".ts", ".tsx", ".js", ".mjs", ".css", ".json", ".md"]);
-const BAD_PATTERNS = [/Ã/u, /Â/u, /Æ/u, /Ä/u, /á»/u, /â€™/u, /â€œ/u, /â€/u, /\uFFFD/u];
+const TRAIL = "[\\u0080-\\u00BF€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]";
+const BAD_PATTERNS = [
+  new RegExp(`Ã${TRAIL}`, "u"),
+  new RegExp(`Â${TRAIL}`, "u"),
+  new RegExp(`Æ${TRAIL}`, "u"),
+  new RegExp(`Ä${TRAIL}`, "u"),
+  /áº/u,
+  /á»/u,
+  /â€™/u,
+  /â€œ/u,
+  /â€/u,
+  /\uFFFD/u,
+];
 
 function walk(dir, files = []) {
   if (!fs.existsSync(dir)) return files;

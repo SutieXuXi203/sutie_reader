@@ -93,9 +93,12 @@ export async function PATCH(
           // Body không phải JSON hợp lệ là lỗi của client (400), không phải lỗi hệ thống (500)
           return NextResponse.json({ error: 'Dữ liệu JSON không hợp lệ' }, { status: 400 });
         }
+        if (!body || typeof body !== 'object' || Array.isArray(body)) {
+          return NextResponse.json({ error: 'Dữ liệu JSON không hợp lệ' }, { status: 400 });
+        }
         const { role } = body;
 
-        const targetUser = await User.findById(id).select('email role name avatar');
+        const targetUser = await User.findById(id).select('email role name avatar isVerified verificationExpiresAt otpExpiresAt');
         if (!targetUser) {
             return NextResponse.json({ error: 'Không tìm thấy người dùng' }, { status: 404 });
         }

@@ -2,7 +2,14 @@ import { connectDB } from '@/lib/db';
 import { User } from '@/models/User';
 import { NextRequest, NextResponse } from 'next/server';
 import { jwtVerify, SignJWT } from 'jose';
-import { getCurrentUserFromToken, getJwtSecret, clearUserCache, isTokenRevoked } from '@/lib/server-auth';
+import {
+  getCurrentUserFromToken,
+  getJwtSecret,
+  clearUserCache,
+  isTokenRevoked,
+  revokeToken,
+  resolveSessionLifetime,
+} from '@/lib/server-auth';
 import { logApiError, logApiAction } from '@/lib/telegramLogger';
 import { checkRateLimit } from '@/lib/memoryRateLimit';
 import { isAllowedAvatarUrl } from '@/lib/validations';
@@ -96,34 +103,48 @@ export async function GET(request: NextRequest) {
 
     const response = NextResponse.json({ user });
 
-    // Kiểm tra xem vai trò (role) trong token có bị lệch so với dữ liệu mới nhất trong Database hay không
+    // Kiểm tra xem vai trò (role) hoặc tên trong token có bị lệch so với dữ liệu mới nhất trong Database hay không
     try {
       const { payload } = await jwtVerify(token, getJwtSecret());
-      if (payload && (payload.role !== user.role || payload.name !== user.name)) {
-        // Xóa cache của token cũ ngay lập tức để tránh trả về role lỗi thời
-        clearUserCache(user.id);
+      if (payload && payload.scope === undefined && (payload.role !== user.role || payload.name !== user.name)) {
+        const lifetime = resolveSessionLifetime(payload);
+        if (lifetime) {
+          // Thu hồi token cũ và xóa cache trước khi phát hành token mới giữ nguyên chế độ rememberMe gốc
+          await Promise.all([
+            revokeToken(token, lifetime.remainingSeconds),
+            clearUserCache(user.id),
+          ]);
 
-        const newToken = await new SignJWT({
-          id: user.id,
-          email: user.email,
-          name: user.name,
-          role: user.role,
-        })
-          .setProtectedHeader({ alg: 'HS256' })
-          .setIssuedAt()
-          .setExpirationTime('7d')
-          .sign(getJwtSecret());
+          const newToken = await new SignJWT({
+            id: user.id,
+            email: user.email,
+            name: user.name,
+            role: user.role,
+            rm: lifetime.rememberMe,
+          })
+            .setProtectedHeader({ alg: 'HS256' })
+            .setIssuedAt()
+            .setExpirationTime(lifetime.expirationTime)
+            .sign(getJwtSecret());
 
-        const cookieOptions = {
-          httpOnly: true,
-          secure: process.env.NODE_ENV === 'production',
-          sameSite: 'lax' as const,
-          path: '/' as const,
-          maxAge: 60 * 60 * 24 * 7,
-        };
+          const cookieOptions: {
+            httpOnly: true;
+            secure: boolean;
+            sameSite: 'lax';
+            path: '/';
+            maxAge?: number;
+          } = {
+            httpOnly: true,
+            secure: process.env.NODE_ENV === 'production',
+            sameSite: 'lax',
+            path: '/',
+          };
+          if (lifetime.cookieMaxAge !== undefined) {
+            cookieOptions.maxAge = lifetime.cookieMaxAge;
+          }
 
-        response.cookies.set('token', newToken, cookieOptions);
-
+          response.cookies.set('token', newToken, cookieOptions);
+        }
       }
     } catch {
       // Bỏ qua lỗi verify token phụ, vẫn trả về user hợp lệ
@@ -143,9 +164,20 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ error: 'Chua xac thuc' }, { status: 401 });
     }
 
-    const { payload } = await jwtVerify(token, getJwtSecret());
-    if (!payload || !payload.id) {
+    let payload: Awaited<ReturnType<typeof jwtVerify>>['payload'];
+    try {
+      ({ payload } = await jwtVerify(token, getJwtSecret()));
+    } catch {
+      return NextResponse.json({ error: 'Token khong hop le hoac da het han' }, { status: 401 });
+    }
+
+    if (!payload || typeof payload.id !== 'string' || !payload.id || payload.scope !== undefined) {
       return NextResponse.json({ error: 'Token khong hop le' }, { status: 401 });
+    }
+
+    const lifetime = resolveSessionLifetime(payload);
+    if (!lifetime) {
+      return NextResponse.json({ error: 'Phien dang nhap da het han' }, { status: 401 });
     }
 
     // Token đã đăng xuất/bị thu hồi không được dùng để sửa hồ sơ hay đúc token mới
@@ -191,6 +223,9 @@ export async function PUT(request: NextRequest) {
     if (!user) {
       return NextResponse.json({ error: 'Khong tim thay nguoi dung' }, { status: 404 });
     }
+    if (user.role !== 'admin' && user.isVerified !== true) {
+      return NextResponse.json({ error: 'Tai khoan chua duoc xac thuc' }, { status: 403 });
+    }
 
     user.name = body.name.trim();
 
@@ -221,6 +256,11 @@ export async function PUT(request: NextRequest) {
 
     await user.save();
 
+    await Promise.all([
+      revokeToken(token, lifetime.remainingSeconds),
+      clearUserCache(user._id.toString()),
+    ]);
+
     const response = NextResponse.json({
       message: 'Cap nhat thanh cong',
       user: {
@@ -232,19 +272,16 @@ export async function PUT(request: NextRequest) {
       },
     });
 
-    const tokenMaxAge =
-      typeof payload.exp === 'number'
-        ? Math.max(0, payload.exp - Math.floor(Date.now() / 1000))
-        : undefined;
     const nextToken = await new SignJWT({
       id: user._id.toString(),
       email: user.email,
       name: user.name,
       role: user.role,
+      rm: lifetime.rememberMe,
     })
       .setProtectedHeader({ alg: 'HS256' })
       .setIssuedAt()
-      .setExpirationTime(tokenMaxAge ? `${tokenMaxAge}s` : '24h')
+      .setExpirationTime(lifetime.expirationTime)
       .sign(getJwtSecret());
 
     response.cookies.set('token', nextToken, {
@@ -252,7 +289,7 @@ export async function PUT(request: NextRequest) {
       secure: process.env.NODE_ENV === 'production',
       sameSite: 'lax',
       path: '/',
-      ...(tokenMaxAge ? { maxAge: tokenMaxAge } : {}),
+      ...(lifetime.cookieMaxAge !== undefined ? { maxAge: lifetime.cookieMaxAge } : {}),
     });
 
     // Ghi nhận log cập nhật thông tin tài khoản

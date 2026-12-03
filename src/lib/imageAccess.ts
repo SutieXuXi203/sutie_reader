@@ -46,9 +46,37 @@ export function locateImageInPost(post: ImageOwnerPost, imageId: string): ImageL
 }
 
 /**
+ * Kiểm tra quyền nhận ảnh thumbnail không xáo trộn (`?thumb=1` / `?type=thumb`).
+ * - Chỉ ảnh bìa thật sự của truyện (`location.isCover`) mới được phục vụ dưới dạng thumbnail không xáo trộn.
+ * - Phải có quyền xem truyện (`canViewPost`).
+ * - Nếu ảnh bìa thuộc một chương (`location.chapter !== null`, kể cả khi bìa rơi về `chapters[0].images[0]`),
+ *   bắt buộc phải có quyền xem đúng chương đó (`canViewChapter`) để tránh lộ ảnh đầu chương bị khóa.
+ */
+export function authorizeThumbnailImage(
+  user: AuthUserContext,
+  post: ImageOwnerPost | null,
+  imageId: string
+): boolean {
+  if (!post) return false;
+  if (user.role === 'admin') return true;
+
+  const location = locateImageInPost(post, imageId);
+  if (!location.found || !location.isCover) return false;
+
+  if (!canViewPost(user, post).allowed) return false;
+
+  if (location.chapter) {
+    return canViewChapter(user, post, location.chapter).allowed;
+  }
+
+  return true;
+}
+
+/**
  * Quyết định tài khoản `guest` có được xem ảnh hay không.
  * - Ảnh bắt buộc phải thuộc bài đã chọn (không tin `pid` từ client): nếu không tìm thấy thì từ chối.
- * - Ảnh bìa (thumbnail) cần quyền xem bài; ảnh trong chương cần quyền xem đúng chương đó.
+ * - Khi xin thumbnail (`thumb: true`): ủy quyền cho `authorizeThumbnailImage` (chỉ cho phép ảnh bìa hợp lệ).
+ * - Khi đọc ảnh thường: kiểm quyền theo chương nếu ảnh thuộc chương, ngược lại kiểm quyền xem bài.
  */
 export function authorizeGuestImage(
   user: AuthUserContext,
@@ -58,12 +86,12 @@ export function authorizeGuestImage(
 ): boolean {
   if (!post) return false;
 
+  if (thumb) {
+    return authorizeThumbnailImage(user, post, imageId);
+  }
+
   const location = locateImageInPost(post, imageId);
   if (!location.found) return false;
-
-  if (thumb && location.isCover) {
-    return canViewPost(user, post).allowed;
-  }
 
   if (location.chapter) {
     return canViewChapter(user, post, location.chapter).allowed;
