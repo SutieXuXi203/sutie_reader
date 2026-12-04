@@ -231,8 +231,8 @@ Tài liệu chi tiết toàn bộ **32 API Route Handlers** (`src/app/api/**/rou
   - `v` *(optional)*: Phiên bản phục vụ tính `ETag` (`If-None-Match` -> `304`).
 - **Cơ chế phân phát & Dự phòng:**
   - Mọi tài khoản không phải `admin` (cả `user` lẫn `guest`) đều đi qua kiểm tra quyền qua [`authorizeReaderImage`](../src/lib/imageAccess.ts) (`findOwnerPosts` + `canViewChapter`/`canViewPost`, cache `img_access:` 60s, fail-closed `503` nếu lỗi DB), chặn `user` tải ảnh chương `restricted` hoặc file Drive ngoài bài viết.
-  - Chế độ đọc mặc định (`isScrambledRead`): gọi Worker bằng URL ký số HMAC (`120s` TTL) qua `fetchUpstreamBuffer` (đọc stream giới hạn 25MB, retry 2 lần + fallback tải trực tiếp Google Drive API bằng `fetchDirectDriveImageBuffer`), sau đó xáo trộn 8×8 trên server (`scrambleImageBuffer`, WebP lossless) và cache RAM qua `scrambledImageCache`.
-  - Header trả về: `Cache-Control: private, no-cache, must-revalidate`, `Vary: Cookie`, `X-Content-Type-Options: nosniff`.
+  - Chế độ đọc mặc định (`isScrambledRead`): gọi Worker bằng URL ký số HMAC (`120s` TTL) qua `fetchUpstreamBuffer` (đọc stream giới hạn 25MB, retry 2 lần + fallback tải trực tiếp Google Drive API bằng `fetchDirectDriveImageBuffer`), sau đó xáo trộn 8×8 trên server (`scrambleImageBuffer`, WebP `quality: 90`, `effort: 1`) và cache RAM qua `scrambledImageCache`.
+  - Header trả về: `Cache-Control: private, max-age=60, must-revalidate`, `Vary: Cookie`, `X-Content-Type-Options: nosniff`.
 - **Status Codes:** `200`, `304`, `400`, `401`, `403`, `404`, `413` (>25MB), `415`, `429`, `500`, `502`, `503`.
 
 ### 5.2. `GET /api/og-image/[postId]`

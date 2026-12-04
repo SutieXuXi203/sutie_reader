@@ -8,7 +8,7 @@ Tài liệu đặc tả kiến trúc bảo mật thực tế đang vận hành t
 
 > **Quy ước bắt buộc của Next.js 16**: Dự án dùng [`src/proxy.ts`](../src/proxy.ts) (`export async function proxy(request)`), **tuyệt đối không** tạo `middleware.ts`.
 
-Luồng xử lý mọi request khớp matcher `/((?!api|_next/static|_next/image|favicon.ico).*)`:
+Luồng xử lý mọi request khớp matcher trong `src/proxy.ts` (đã loại trừ `api`, `_next/static`, `_next/image`, `favicon.ico` và các đuôi tệp tĩnh thực sự):
 
 1. **Bỏ qua tài nguyên tĩnh**: Bỏ qua `/_next`, `/api`, và đường dẫn khớp `STATIC_FILE_PATTERN` (`.png`, `.webp`, `.css`, `.js`, `.woff2`, v.v.).
 2. **Bảo vệ `/admin/*`**:
@@ -90,10 +90,10 @@ Trình duyệt ──GET /api/image/<id>.webp?pid=...──▶ Next.js Image Rou
    - Ký URL HMAC-SHA256 TTL 120s (`createSignedWorkerImageUrl`) -> Cloudflare Worker `/image/<id>`
    - Retry tối đa 2 lần; nếu Worker timeout/502 -> fallback `fetchDirectDriveImageBuffer` (OAuth2 Drive trực tiếp, vẫn kiểm tra thư mục gốc & magic bytes)
 5. Xử lý ảnh trước khi trả về:
-   - Đọc truyện thường: `scrambleImageBuffer` (Sharp lưới 8x8 = 64 ô, seed `deriveScrambleSeed(id)` + Mulberry32 + Fisher-Yates, xuất WebP lossless) -> cache RAM LRU (`scrambledImageCache.ts`)
+   - Đọc truyện thường: `scrambleImageBuffer` (Sharp lưới 8x8 = 64 ô, seed `deriveScrambleSeed(id)` + Mulberry32 + Fisher-Yates, xuất WebP chất lượng `90`) -> cache RAM LRU (`scrambledImageCache.ts`)
    - Thumbnail hợp lệ (`?thumb=1`): resize tối đa `480px` WebP, không xáo trộn
    - `?raw=1` / `?pre_scrambled=1`: chỉ cho phép `user.role === 'admin'`
-   - Header phản hồi: `Cache-Control: private, no-cache, must-revalidate`, `Vary: Cookie`, `X-Content-Type-Options: nosniff`
+   - Header phản hồi: `Cache-Control: private, max-age=60, must-revalidate`, `Vary: Cookie`, `X-Content-Type-Options: nosniff`
 ```
 
 ### Chi tiết các chốt chặn DRM quan trọng (Post-P0/P1)

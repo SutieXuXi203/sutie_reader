@@ -72,7 +72,7 @@ export function SiteNav() {
         <div className="max-w-7xl mx-auto h-full flex items-center justify-between px-4 sm:px-6 lg:px-8">
           
           {/* Logo / Brand */}
-          <Link href="/" className="sutie-logo-link flex items-center gap-2 h-full select-none" aria-label="Sutie Trang chủ">
+          <Link href="/" prefetch={false} className="sutie-logo-link flex items-center gap-2 h-full select-none" aria-label="Sutie Trang chủ">
             <span className="sutie-logo-effect relative -top-[4px] leading-none text-[22px] sm:text-[24px] tracking-wide">
               Sutie
             </span>
@@ -82,6 +82,7 @@ export function SiteNav() {
           <nav className="hidden md:flex items-center gap-6">
             <Link 
               href="/" 
+              prefetch={false}
               className={`text-xs font-bold tracking-wide uppercase transition-colors hover:text-primary ${pathname === '/' ? 'text-primary' : 'text-muted-foreground'}`}
             >
               Trang chủ
@@ -89,6 +90,7 @@ export function SiteNav() {
             {isAdmin && (
               <Link 
                 href="/products" 
+                prefetch={false}
                 className={`text-xs font-bold tracking-wide uppercase transition-colors hover:text-primary ${pathname === '/products' ? 'text-primary' : 'text-muted-foreground'}`}
               >
                 Quản lý danh sách
@@ -96,12 +98,14 @@ export function SiteNav() {
             )}
             <Link 
               href="/contact" 
+              prefetch={false}
               className={`text-xs font-bold tracking-wide uppercase transition-colors hover:text-primary ${pathname === '/contact' ? 'text-primary' : 'text-muted-foreground'}`}
             >
               Liên hệ
             </Link>
             <Link 
               href="/donate" 
+              prefetch={false}
               className={`text-xs font-bold tracking-wide uppercase transition-colors hover:text-primary ${pathname === '/donate' ? 'text-primary' : 'text-muted-foreground'}`}
             >
               Ủng hộ
@@ -151,6 +155,7 @@ export function SiteNav() {
                     {isAdmin && (
                       <Link
                         href="/admin"
+                        prefetch={false}
                         onClick={() => setIsProfileMenuOpen(false)}
                         className="w-full flex items-center gap-3 px-3 py-2 rounded-[8px] text-xs font-bold text-foreground hover:bg-muted transition-all mb-1"
                       >
@@ -204,6 +209,7 @@ export function SiteNav() {
           <nav className="flex flex-col gap-4 mt-6">
             <Link 
               href="/"
+              prefetch={false}
               onClick={() => setIsMobileMenuOpen(false)}
               className={`flex items-center gap-3 px-4 py-3 rounded-[8px] text-sm font-bold border ${pathname === '/' ? 'border-primary bg-secondary/30 text-primary' : 'border-border bg-card text-foreground'}`}
             >
@@ -214,6 +220,7 @@ export function SiteNav() {
             {isAdmin && (
               <Link 
                 href="/products"
+                prefetch={false}
                 onClick={() => setIsMobileMenuOpen(false)}
                 className={`flex items-center gap-3 px-4 py-3 rounded-[8px] text-sm font-bold border ${pathname === '/products' ? 'border-primary bg-secondary/30 text-primary' : 'border-border bg-card text-foreground'}`}
               >
@@ -224,6 +231,7 @@ export function SiteNav() {
             
             <Link 
               href="/contact"
+              prefetch={false}
               onClick={() => setIsMobileMenuOpen(false)}
               className={`flex items-center gap-3 px-4 py-3 rounded-[8px] text-sm font-bold border ${pathname === '/contact' ? 'border-primary bg-secondary/30 text-primary' : 'border-border bg-card text-foreground'}`}
             >
@@ -233,6 +241,7 @@ export function SiteNav() {
 
             <Link 
               href="/donate"
+              prefetch={false}
               onClick={() => setIsMobileMenuOpen(false)}
               className={`flex items-center gap-3 px-4 py-3 rounded-[8px] text-sm font-bold border ${pathname === '/donate' ? 'border-primary bg-secondary/30 text-primary' : 'border-border bg-card text-foreground'}`}
             >

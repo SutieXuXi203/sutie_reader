@@ -15,7 +15,7 @@ Tài liệu tham chiếu chính thức cho toàn bộ kiến trúc, tính năng,
 | 🛠️ **[TOOLS_AND_INFRA.md](TOOLS_AND_INFRA.md)** | Danh sách thư viện (`package.json`), dịch vụ hạ tầng (MongoDB, Redis, Drive, Cloudflare, SePay, Telegram), bảng biến `.env.example` và scripts. | Khi cài gói mới, cấu hình biến môi trường hoặc vận hành hạ tầng. |
 | 📘 **[NEXTJS16_CONVENTIONS.md](NEXTJS16_CONVENTIONS.md)** | Quy chuẩn Next.js 16.4.6 + React 19 + Turbopack: `src/proxy.ts`, async `params`/`cookies()`/`headers()`, RSC vs Client, `after()`, `next.config.ts`. | Khi làm việc với routing, proxy, layout, Server/Client Component, config. |
 | 🛡️ **[SECURITY_RULES.md](SECURITY_RULES.md)** | Kiến trúc bảo mật thực tế: JWT session vs `scope` (`upload`, `site_unlock`), xáo trộn ảnh 8×8, HMAC Signed URL (TTL 120s), RBAC, rate limit, CSP. | **Bắt buộc** trước khi chạm vào auth, phân quyền, ảnh, webhook, token. |
-| 🧪 **[TESTING_MONITORING.md](TESTING_MONITORING.md)** | Quy trình kiểm thử (`npm test` 277 unit tests, `test:integration`, `tsc`, `lint`, `check-mojibake`, `build`), CI và hệ thống log Telegram. | **Bắt buộc** trước khi kết thúc tác vụ và khi xử lý lỗi/monitoring. |
+| 🧪 **[TESTING_MONITORING.md](TESTING_MONITORING.md)** | Quy trình kiểm thử (`npm test` 280 unit tests, `test:integration`, `tsc`, `lint`, `check-mojibake`, `build`), CI và hệ thống log Telegram. | **Bắt buộc** trước khi kết thúc tác vụ và khi xử lý lỗi/monitoring. |
 | 🎨 **[UI_DESIGN_SYSTEM.md](UI_DESIGN_SYSTEM.md)** | Hệ thống màu OKLCH Light/Dark, font `SF Pro Display` & `UTM Cookies`, `@base-ui/react`, `PostCard`, `ReaderImage`/`ScrambledCanvas`, `notify`, A11y & z-index. | Khi xây dựng/chỉnh sửa giao diện, component, CSS, modal hoặc trải nghiệm đọc. |
 | 🔑 **[../oauth2_instructions.md](../oauth2_instructions.md)** | Hướng dẫn tạo OAuth 2.0 Client ID/Secret và lấy Refresh Token cho Google Drive. | Khi cấu hình hoặc xoay vòng chứng chỉ Google Drive Storage. |
 
@@ -30,7 +30,7 @@ Tài liệu tham chiếu chính thức cho toàn bộ kiến trúc, tính năng,
 | Chạy bản production local | `npm start` | Khởi chạy `next start` sau khi build. |
 | Kiểm tra TypeScript | `npx tsc --noEmit` | Kiểm tra lỗi kiểu tĩnh toàn repo. |
 | Kiểm tra ESLint | `npm run lint` | Chạy `eslint src`. |
-| Chạy Unit Tests | `npm test` | Chạy `tsx --test "src/**/*.test.ts"` (hiện **277** unit tests). |
+| Chạy Unit Tests | `npm test` | Chạy `tsx --test "src/**/*.test.ts"` (hiện **280** unit tests). |
 | Chạy Integration Tests | `npm run test:integration` | Chạy `tsx --conditions=react-server --test "tests/integration/**/*.test.ts"` (cần `MONGODB_TEST_URI`, tuỳ chọn `REDIS_TEST_URL`). |
 | Kiểm tra lỗi encoding Mojibake | `node scripts/check-mojibake.mjs` | Quét lỗi font/encoding tiếng Việt trong repo. |
 | Sửa nhanh Mojibake (nếu có) | `node scripts/fix-mojibake.mjs` | Tự động sửa các chuỗi mojibake đã nhận diện. |

@@ -16,7 +16,7 @@ Tài liệu theo dõi bức tranh tổng thể về **tiến độ hoàn thiện
 | **Server Actions (`src/actions/`)** | **3** files (`authActions.ts`, `bookmarkActions.ts`, `postActions.ts`) | Hoàn chỉnh |
 | **Cloudflare Worker (`cloudflare-worker/`)** | 4 endpoints (`/upload`, `/sync`, `/image/:fileId`, `/avatar/:fileId`) | Hoàn chỉnh |
 | **Mongoose Models (`src/models/`)** | **10** models (`Post`, `User`, `Bookmark`, `Tag`, `Role`, `Donation`, `DonationInvoice`, `DeletedAccount`, `RateLimit`, `RevokedToken`) | Hoàn chỉnh |
-| **Unit & Security Tests (`npm test`)** | **277/277** tests pass (**83** suites, **26** files `*.test.ts`) | Đạt 100% |
+| **Unit & Security Tests (`npm test`)** | **280/280** tests pass (**84** suites, **27** files `*.test.ts`) | Đạt 100% |
 | **Integration Tests (`tests/integration/`)** | **9** bộ test tích hợp (`p0-fixes`, `p1-fixes`, `admin-perf`, `donate-security`, `lazy-chapters`, `phase-b`, `security-audit-dec`, `security-routes`, `session-revocation`) | Sẵn sàng (cần `MONGODB_TEST_URI`) |
 | **Chất lượng Build & Static Checks** | `tsc --noEmit`, `eslint src`, `check-mojibake.mjs`, `next build` | 0 lỗi |
 

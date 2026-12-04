@@ -2,7 +2,7 @@
  * Cache RAM cho ảnh đã xáo trộn.
  *
  * Kết quả xáo trộn chỉ phụ thuộc vào file id (seed do server suy ra từ id), giống hệt nhau cho mọi người đọc.
- * Mỗi lần tính lại tốn ~0,5–1,5 giây CPU (giải mã + mã hóa WebP lossless) nên:
+ * Mỗi lần tính lại tốn CPU giải mã/xáo trộn/mã hóa ảnh nên:
  *  - Người đọc thứ hai (hoặc tải lại trang) lấy ngay từ RAM.
  *  - Nhiều người cùng mở một chương mới ở cùng thời điểm chỉ kích hoạt MỘT lần tính toán cho mỗi ảnh.
  *

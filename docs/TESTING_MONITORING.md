@@ -13,7 +13,7 @@ npm test
 # Thực thi: tsx --test "src/**/*.test.ts"
 ```
 
-- **Quy mô thực tế hiện tại**: **277 bài kiểm thử (tests)** thuộc **83 test suites** (tất cả 277/277 pass), phân bổ trên **26 tệp `*.test.ts`**.
+- **Quy mô thực tế hiện tại**: **280 bài kiểm thử (tests)** thuộc **84 test suites** (tất cả 280/280 pass), phân bổ trên **27 tệp `*.test.ts`**.
 - **Bắt buộc**: Phải đạt **100% Pass (0 failed, 0 skipped)** trước khi hoàn thành bất kỳ thay đổi nào.
 
 ### Danh sách các bộ kiểm thử đơn vị trong `src/`
@@ -24,7 +24,7 @@ npm test
 | **Cloudflare Worker** | `src/worker.test.ts` (18) | Xác thực HMAC `/image/<id>`, cô lập `/avatar/<id>`, upload token `scope: 'upload'` (`exp <= 15m`), magic bytes chống SVG/HTML giả mạo, upload song song có giới hạn, retry Drive 429/403. |
 | **Phân quyền & Vai trò** | `src/lib/permissions.test.ts` (48), `src/models/roles.test.ts` (9) | RBAC `admin`/`user`/`guest`/khách vãng lai cho truyện và chương (`inherit`/`restricted`/`public`), ẩn `accessedUsers`/`sharedWith`, khóa bảo vệ `ADMIN_USERNAME`, PIN theo vai trò. |
 | **Bảo mật & Chống tấn công** | `src/lib/security.test.ts` (55), `src/lib/donateWebhook.test.ts` (15), `src/lib/donateInvoice.test.ts` (5) | `getClientIp`, `getSafeCallbackUrl`, `safeEqual`, Zod schemas, `isAllowedAvatarUrl`, xác thực HMAC-SHA256 SePay Webhook, chống replay `> 5 phút`, lọc `"Số dư"`, hóa đơn `STxxxxxx` & TTL. |
-| **Ảnh DRM & Fallback Drive** | `src/lib/imageAccess.test.ts` (13), `src/lib/driveDirect.test.ts` (10), `src/lib/scrambledImageCache.test.ts` (5), `src/lib/upstreamRetry.test.ts` (7), `src/lib/imageRouteFallback.test.ts` (1), `src/lib/imageUrls.test.ts` (3), `src/lib/imageIds.test.ts` (2), `src/lib/ogCover.test.ts` (6), `src/lib/adminCatalog.test.ts` (2) | `authorizeReaderImage` / `authorizeThumbnailImage` / `authorizeGuestImage`, giới hạn thư mục gốc Drive, magic bytes, LRU cache ảnh đã xáo trộn & gộp inflight, retry mạng, không lộ host Worker. |
+| **Ảnh DRM & Fallback Drive** | `src/lib/imageAccess.test.ts` (13), `src/lib/driveDirect.test.ts` (10), `src/lib/scramble-server.test.ts` (3), `src/lib/scrambledImageCache.test.ts` (5), `src/lib/upstreamRetry.test.ts` (7), `src/lib/imageRouteFallback.test.ts` (1), `src/lib/imageUrls.test.ts` (3), `src/lib/imageIds.test.ts` (2), `src/lib/ogCover.test.ts` (6), `src/lib/adminCatalog.test.ts` (2) | `authorizeReaderImage` / `authorizeThumbnailImage` / `authorizeGuestImage`, giới hạn thư mục gốc Drive, magic bytes, xáo trộn ảnh WebP (`scrambleImageBuffer`), LRU cache ảnh đã xáo trộn & gộp inflight, retry mạng, không lộ host Worker. |
 | **Redis, Tiện ích & UI** | `src/lib/redis.test.ts` (11), `src/lib/helpers.test.ts` (19), `src/lib/postStatus.test.ts` (9), `src/lib/pagination.test.ts` (7), `src/lib/vietqr.test.ts` (7), `src/lib/spinnerMotion.test.ts` (5), `src/lib/notify.test.ts` (4), `src/lib/siteUrl.test.ts` (4), `src/lib/zipHelper.test.ts` (4), `src/lib/readingTracker.test.ts` (2) | Graceful fallback Redis, chuẩn hóa tìm kiếm/chuỗi, phân trang, VietQR deeplink/số tiền, toast store, `getSiteUrl`, giải nén ZIP natural sort, reading tracker. |
 
 ---
@@ -72,7 +72,7 @@ Trước khi bàn giao hoặc tạo Pull Request, cần xác minh đầy đủ c
 
 | Bước | Lệnh | Mô tả |
 | :--- | :--- | :--- |
-| 1. Unit & Security Tests | `npm test` | Đạt 277/277 tests (83 suites). |
+| 1. Unit & Security Tests | `npm test` | Đạt 280/280 tests (84 suites). |
 | 2. Integration Tests | `npm run test:integration` | Chạy với `MONGODB_TEST_URI` (+ `REDIS_TEST_URL` nếu có). |
 | 3. Type Check | `npx tsc --noEmit` | Kiểm tra toàn bộ kiểu TypeScript nghiêm ngặt (`strict: true`). |
 | 4. Lint | `npm run lint` | Chạy `eslint src`; mọi `error` đều làm thất bại build/CI (`react-hooks/set-state-in-effect` là `warn`). |

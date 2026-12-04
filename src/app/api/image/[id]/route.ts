@@ -65,12 +65,12 @@ function imageError(message: string, status: number, headers?: HeadersInit) {
   );
 }
 
-/** Ảnh phụ thuộc người dùng: bắt buộc trình duyệt/SW tái xác thực quyền với máy chủ (chống xem lại ảnh sau khi thu hồi quyền),
- * tuyệt đối không cho cache dùng chung (CDN/proxy) lưu lại. */
+/** Ảnh phụ thuộc người dùng: cache cục bộ ngắn (60s khớp TTL cache quyền) để tránh gọi lại server khi cuộn/đổi trang,
+ * tuyệt đối không cho cache dùng chung (CDN/proxy) lưu lại (`private` + `Vary: Cookie`) và bắt buộc tái xác thực sau 60s. */
 function privateImageHeaders(etag?: string): Headers {
   const headers = new Headers();
   headers.set('Content-Type', 'image/webp');
-  headers.set('Cache-Control', 'private, no-cache, must-revalidate');
+  headers.set('Cache-Control', 'private, max-age=60, must-revalidate');
   headers.set('Vary', 'Cookie');
   headers.set('X-Content-Type-Options', 'nosniff');
   if (etag) {
@@ -368,7 +368,7 @@ export async function GET(
             seed: deriveScrambleSeed(id),
             rows: DEFAULT_SCRAMBLE_ROWS,
             cols: DEFAULT_SCRAMBLE_COLS,
-            quality: 95,
+            quality: 90,
           });
         } catch (scrambleErr) {
           // Fail-closed: lỗi xáo trộn không bao giờ được phép trả ảnh gốc cho người dùng

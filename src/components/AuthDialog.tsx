@@ -1730,7 +1730,7 @@ export function AuthDialog({ open, onOpenChange, initialMode = 'login', showClos
                                             )}
                                         >
                                             <Image
-                                                src="/images_login/half_head_2_trimmed.png"
+                                                src="/images_login/half_head_2_trimmed.webp"
                                                 alt=""
                                                 width={1486}
                                                 height={842}
@@ -1835,7 +1835,7 @@ export function AuthDialog({ open, onOpenChange, initialMode = 'login', showClos
                                             )}
                                         >
                                             <Image
-                                                src="/images_login/cat_two_paws.png"
+                                                src="/images_login/cat_two_paws.webp"
                                                 alt="Đôi bàn tay mèo bám nút đăng nhập"
                                                 width={647}
                                                 height={136}

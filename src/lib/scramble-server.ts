@@ -8,10 +8,12 @@ export interface ScrambleOptions {
   quality?: number;
 }
 
+const DEFAULT_SCRAMBLE_QUALITY = 90;
+
 /**
- * In-memory raw pixel scrambler using Sharp (giải mã -> hoán đổi ô -> mã hóa WebP lossless 1:1).
- * Đo thực tế trên ảnh 1200x1800–1600x2048 đã nén WebP: ~0,5–1,4 giây CPU/ảnh (bước mã hóa lossless chiếm phần lớn),
- * nên route `/api/image/[id]` dùng `scrambledImageCache` để không tính lại cho mỗi lần xem.
+ * In-memory raw pixel scrambler using Sharp (giải mã -> hoán đổi ô -> mã hóa WebP chất lượng cao).
+ * Dùng WebP lossy (mặc định quality 90, effort 1) giúp giảm mạnh dung lượng truyền tải (~4x–6x) và CPU encode
+ * so với lossless, đồng thời giữ cache RAM `scrambledImageCache` cho các lượt đọc lặp lại.
  */
 export async function scrambleImageBuffer(
   inputBuffer: Buffer,
@@ -20,6 +22,11 @@ export async function scrambleImageBuffer(
   const rows = Math.min(Math.max(options.rows || DEFAULT_SCRAMBLE_ROWS, 2), 16);
   const cols = Math.min(Math.max(options.cols || DEFAULT_SCRAMBLE_COLS, 2), 16);
   const totalTiles = rows * cols;
+  const requestedQuality =
+    typeof options.quality === 'number' && Number.isFinite(options.quality)
+      ? Math.round(options.quality)
+      : DEFAULT_SCRAMBLE_QUALITY;
+  const quality = Math.min(Math.max(requestedQuality, 50), 95);
 
   const metadata = await sharp(inputBuffer).metadata();
   if (!metadata.width || !metadata.height) {
@@ -28,17 +35,23 @@ export async function scrambleImageBuffer(
 
   const tileW = Math.floor(metadata.width / cols);
   const tileH = Math.floor(metadata.height / rows);
+  if (tileW < 1 || tileH < 1) {
+    throw new Error('Invalid image: dimensions too small for scramble grid');
+  }
   const cleanW = tileW * cols;
   const cleanH = tileH * rows;
 
-  // Extract clean grid bounds directly without destructive resampling
-  const { data: srcData } = await sharp(inputBuffer)
+  // Giữ 3 kênh sRGB cho ảnh không có alpha để tránh phình RAM/payload bởi kênh alpha dư thừa
+  const extracted = sharp(inputBuffer)
     .extract({ left: 0, top: 0, width: cleanW, height: cleanH })
-    .ensureAlpha()
+    .toColorspace('srgb');
+  const { data: srcData, info } = await (metadata.hasAlpha
+    ? extracted.ensureAlpha()
+    : extracted.removeAlpha())
     .raw()
     .toBuffer({ resolveWithObject: true });
 
-  const channels = 4;
+  const channels = info.channels;
   const permutation = generateTilePermutation(totalTiles, options.seed);
   const dstData = Buffer.alloc(cleanW * cleanH * channels);
 
@@ -68,9 +81,9 @@ export async function scrambleImageBuffer(
     raw: {
       width: cleanW,
       height: cleanH,
-      channels: 4,
+      channels,
     },
   })
-    .webp({ lossless: true, effort: 0 })
+    .webp({ quality, effort: 1 })
     .toBuffer();
 }

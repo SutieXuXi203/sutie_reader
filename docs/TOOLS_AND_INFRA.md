@@ -53,7 +53,7 @@ Các gói sau hiện vẫn có trong `package.json` nhưng hầu như không cò
 | `bcrypt` | `^6.0.0` | Băm và kiểm tra mật khẩu native C++ chạy trên libuv thread pool (`src/lib/password.ts`, được cấp quyền build trong `allowScripts`). |
 | `bcryptjs` | `^3.0.3` | Fallback thuần JS tự động khi môi trường không nạp được binary `bcrypt` (`src/lib/password.ts`). |
 | `zod` | `^4.6.7` | Validation payload đầu vào ở API routes và Server Actions (`src/lib/validations.ts`, `src/lib/donateInvoice.ts`, v.v.). |
-| `sharp` | `^0.35.5` | Xử lý ảnh tốc độ cao phía server: xáo trộn lưới 8x8 xuất WebP lossless (`src/lib/scramble-server.ts`), nén thumbnail `<= 480px` (`/api/image/[id]`), tạo ảnh OG (`src/app/api/og-image/[postId]/route.ts`). |
+| `sharp` | `^0.35.5` | Xử lý ảnh tốc độ cao phía server: xáo trộn lưới 8x8 xuất WebP `quality: 90` (`src/lib/scramble-server.ts`), nén thumbnail `<= 480px` (`/api/image/[id]`), tạo ảnh OG (`src/app/api/og-image/[postId]/route.ts`). |
 | `googleapis` | `^171.4.0` | Google Drive API v3 OAuth2 client cho nhánh fallback tải ảnh trực tiếp (`src/lib/driveDirect.ts`). |
 | `nodemailer` | `^10.3.1` | Gửi email OTP xác thực (`src/lib/mail.ts`) và form liên hệ (`src/app/api/contact/route.ts`) qua Gmail SMTP. |
 | `server-only` *(devDep)* | `^0.0.1` | Ngăn chặn import nhầm module bí mật server (`src/lib/server-auth.ts`) vào Client Components. |
@@ -182,7 +182,7 @@ Ngoài `.env.example`, mã nguồn còn hỗ trợ các biến môi trường t�
 | `npm run build` | `next build` | Biên dịch production và kiểm tra cấu trúc route/bundle. |
 | `npm run start` | `next start` | Khởi chạy bản build production. |
 | `npm run lint` | `eslint src` | Kiểm tra lint toàn bộ thư mục `src` (lỗi làm fail CI). |
-| `npm test` | `tsx --test "src/**/*.test.ts"` | Chạy toàn bộ **277 unit & security tests** (83 suites), không cần MongoDB/Redis thật. |
+| `npm test` | `tsx --test "src/**/*.test.ts"` | Chạy toàn bộ **280 unit & security tests** (84 suites), không cần MongoDB/Redis thật. |
 | `npm run test:integration` | `tsx --conditions=react-server --test "tests/integration/**/*.test.ts"` | Chạy 9 file kiểm thử tích hợp với route handler thật trên MongoDB & Redis test. |
 
 ### B. Các script tiện ích trong `scripts/`

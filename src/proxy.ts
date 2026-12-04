@@ -105,8 +105,8 @@ export const config = {
      * - api (API routes)
      * - _next/static (tệp tĩnh)
      * - _next/image (tối ưu hóa ảnh)
-     * - favicon.ico (icon trình duyệt)
+     * - favicon.ico & các tệp tĩnh thực sự trong public/ theo đúng đuôi mở rộng
      */
-    '/((?!api|_next/static|_next/image|favicon.ico).*)',
+    '/((?!api|_next/static|_next/image|favicon\\.ico$|.*\\.(?:png|jpe?g|gif|webp|avif|svg|ico|css|js|mjs|map|txt|xml|json|webmanifest|woff2?|ttf|otf|eot|mp4|webm|mp3)$).*)',
   ],
 };

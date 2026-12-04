@@ -12,9 +12,11 @@ Trong Next.js 16, file `middleware.ts` đã được thay thế bằng **`src/pr
 - **Hàm export**: `export async function proxy(request: NextRequest)`
 - **Matcher cấu hình**:
   ```ts
-  export const config = {
-    matcher: ['/((?!api|_next/static|_next/image|favicon.ico).*)'],
-  };
+export const config = {
+  matcher: [
+    '/((?!api|_next/static|_next/image|favicon\\.ico$|.*\\.(?:png|jpe?g|gif|webp|avif|svg|ico|css|js|mjs|map|txt|xml|json|webmanifest|woff2?|ttf|otf|eot|mp4|webm|mp3)$).*)',
+  ],
+};
   ```
 - **Bỏ qua tài nguyên tĩnh có chọn lọc**: Bỏ qua `/_next`, `/api` và đường dẫn khớp `STATIC_FILE_PATTERN` (chỉ các đuôi tệp tĩnh thực sự như `.png`, `.jpg`, `.webp`, `.avif`, `.svg`, `.ico`, `.css`, `.js`, `.woff2`, `.json`, `.webmanifest`...) — **không** bỏ qua bừa bãi mọi URL có dấu chấm.
 - **Bảo vệ `/admin/*`**:

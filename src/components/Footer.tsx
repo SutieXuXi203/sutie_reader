@@ -13,13 +13,13 @@ export function Footer() {
           © {new Date().getFullYear()} Lubu. All rights reserved.
         </p>
         <div className="flex gap-6 text-xs text-muted-foreground justify-center sm:justify-end">
-          <Link href="/" className="hover:text-primary transition-colors font-semibold">
+          <Link href="/" prefetch={false} className="hover:text-primary transition-colors font-semibold">
             Trang chủ
           </Link>
-          <Link href="/contact" className="hover:text-primary transition-colors font-semibold">
+          <Link href="/contact" prefetch={false} className="hover:text-primary transition-colors font-semibold">
             Liên hệ
           </Link>
-          <Link href="/donate" className="hover:text-primary transition-colors font-semibold">
+          <Link href="/donate" prefetch={false} className="hover:text-primary transition-colors font-semibold">
             Ủng hộ
           </Link>
         </div>

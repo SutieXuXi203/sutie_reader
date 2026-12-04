@@ -72,11 +72,11 @@ export function AuthProvider({
         syncImageCacheOwner(user?.id ?? null);
     }, [user?.id, isLoading]);
 
-    // Tự động kiểm tra và đồng bộ lại vai trò khi người dùng quay lại tab trình duyệt
+    // Tự động kiểm tra và đồng bộ lại vai trò khi người dùng quay lại tab trình duyệt (tối đa 1 lần / 60 giây)
     useEffect(() => {
         let lastChecked = Date.now();
         const handleRecheck = () => {
-            if (typeof document !== 'undefined' && document.visibilityState === 'visible' && Date.now() - lastChecked > 5000) {
+            if (typeof document !== 'undefined' && document.visibilityState === 'visible' && Date.now() - lastChecked > 60_000) {
                 lastChecked = Date.now();
                 void checkAuth();
             }
