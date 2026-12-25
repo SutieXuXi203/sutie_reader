@@ -27,7 +27,7 @@ Tài liệu đặc tả hệ thống thiết kế thực tế đang triển khai
 | `--ring` | `oklch(0.708 0 0)` | `oklch(0.556 0 0)` | Vòng focus `:focus-visible` |
 
 - **Bo góc mặc định**: `--radius: 0.5rem` (`8px`), đồng bộ `--radius-xs` đến `--radius-4xl` = `8px` trong `@theme inline` (tạo cảm giác tối giản Apple Minimalist).
-- **Nền Gravity Stars toàn site**: `src/app/layout.tsx` dựng lớp nền cố định `fixed inset-0 z-0 pointer-events-none` sử dụng `GravityStarsBackground` (`src/components/animate-ui/backgrounds/gravity-stars.tsx`, tự đổi màu sao theo Light/Dark, tạm dừng khi ẩn tab hoặc bật `prefers-reduced-motion`, tương tác con trỏ qua `globalPointer` thụ động) phủ gradient đáy nhẹ.
+- **Nền Gravity Stars toàn site**: `src/app/layout.tsx` dựng lớp nền cố định `fixed inset-0 z-0 pointer-events-none` sử dụng `GravityStarsBackground` (`src/components/animate-ui/backgrounds/gravity-stars.tsx`, tự đổi màu sao theo Light/Dark, tạm dừng khi ẩn tab hoặc bật `prefers-reduced-motion`, tương tác con trỏ qua `globalPointer` thụ động; trên màn hình nhỏ/cảm ứng vẽ lại 30 lần/giây với tốc độ trôi không đổi) phủ gradient đáy nhẹ.
 
 ---
 
@@ -40,7 +40,7 @@ Tài liệu đặc tả hệ thống thiết kế thực tế đang triển khai
      - `SFPRODISPLAYBOLD.woff2` (`700`)
    - Gắn class `sfPro.variable` lên `<html>` và `<body>`, `display: "swap"`.
 2. **UTM Cookies (`@font-face` trong `globals.css`)**:
-   - Nạp từ `/fonts/UTM-Cookies.ttf` với `font-display: swap`.
+   - Nạp từ `/fonts/UTM-Cookies.woff2` với `font-display: swap`.
    - Chỉ dùng cho wordmark thương hiệu `.sutie-logo-effect` trong `SiteNav.tsx` (chữ trắng viền đen `2.8px`, đổ bóng cứng đổi màu theo Light/Dark) và chữ bong bóng chat trong `SitePreloader.tsx`.
 
 ---
@@ -131,7 +131,7 @@ Tài liệu đặc tả hệ thống thiết kế thực tế đang triển khai
 - **Skeleton Loader**:
   - `src/app/loading.tsx`: Skeleton search bar, tag pills và lưới 12 thẻ `aspect-[3/4]` có `animate-pulse`.
   - `HomeClient.tsx` & `ProductsClient.tsx`: lưới 6 ô skeleton `h-56 sm:h-64` trong lúc tải danh sách.
-  - `ReaderImage.tsx` & `ScrambledCanvas.tsx`: placeholder `min-h-[300px]` hiển thị `"Đang tải trang N…"` trong khi tải/giải xáo trộn ảnh.
+  - `ReaderImage.tsx` & `ScrambledCanvas.tsx`: khung chờ giữ đúng tỉ lệ trang bằng CSS `aspect-ratio` (mặc định `1200 / 1800`, sau khi tải dùng kích thước thật) và hiển thị `"Đang tải trang N…"`. **Không** đổi về chiều cao cố định: ảnh hiện ra sẽ đẩy nội dung (CLS).
 - **Empty State**:
   - Danh sách truyện rỗng hoặc không khớp bộ lọc (`HomeClient.tsx`, `ProductsClient.tsx`), chương chưa có ảnh (`PostDetailClient.tsx`).
 - **Error & 404 States**:

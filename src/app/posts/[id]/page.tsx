@@ -9,6 +9,8 @@ import PostDetailClient from './PostDetailClient';
 import { notFound } from 'next/navigation';
 import { getCurrentUser } from '@/lib/server-auth';
 import { canViewChapter, canViewPost, type PostContext } from '@/lib/permissions';
+import { getPostBookmark } from '@/lib/bookmarks';
+import { resolveResumeTarget } from '@/lib/readerResume';
 
 export const maxDuration = 60;
 export const dynamic = 'force-dynamic';
@@ -88,6 +90,21 @@ const getPostSummary = cache(async (id: string): Promise<PostSummaryDoc | null> 
   ]);
   return (rows[0] as PostSummaryDoc | undefined) ?? null;
 });
+
+/**
+ * Vị trí đọc đã lưu của chính người xem. Lỗi truy vấn trả `undefined` để client tự gọi lại `getBookmarkAction`,
+ * không làm hỏng trang đọc.
+ */
+async function loadOwnBookmark(postId: string) {
+  try {
+    const user = await getCurrentUser();
+    if (!user || !ObjectId.isValid(postId)) return undefined;
+    return await getPostBookmark(user.id, postId);
+  } catch (error) {
+    console.error('Error loading reader bookmark:', error);
+    return undefined;
+  }
+}
 
 async function fetchInitialChapterImages(
   postId: string,
@@ -298,7 +315,7 @@ export default async function PostPage({
   const resolvedSearchParams = searchParams ? await searchParams : undefined;
   const requestedChapterNum = resolvedSearchParams?.chapter ? parseInt(resolvedSearchParams.chapter, 10) : undefined;
 
-  const post = await getPostSummary(id);
+  const [post, ownBookmark] = await Promise.all([getPostSummary(id), loadOwnBookmark(id)]);
   if (!post) {
     return notFound();
   }
@@ -380,7 +397,17 @@ export default async function PostPage({
       ? allChapters.findIndex((c, i) => (c.chapterNumber ?? i + 1) === requestedChapterNum)
       : -1;
   const firstUnlockedIndex = allChapters.findIndex((c) => canViewChapter(user, serialized, c).allowed);
-  const initialChapterIdx = requestedIndex >= 0 ? requestedIndex : Math.max(firstUnlockedIndex, 0);
+  // Có vị trí đọc đã lưu thì mở thẳng chương đó, khớp với cách client ưu tiên bookmark
+  const resumeTarget = resolveResumeTarget(
+    ownBookmark,
+    allChapters.map((c) => ({
+      isLocked: !canViewChapter(user, serialized as unknown as PostContext, c).allowed,
+      imageCount: c.imageCount,
+      imagesLoaded: false,
+    }))
+  );
+  const initialChapterIdx =
+    resumeTarget?.chapterIndex ?? (requestedIndex >= 0 ? requestedIndex : Math.max(firstUnlockedIndex, 0));
 
   // Chỉ nạp danh sách ảnh của đúng chương mở đầu tiên từ MongoDB
   const initialChapter = allChapters[initialChapterIdx];
@@ -473,6 +500,7 @@ export default async function PostPage({
     <PostDetailClient
       initialPost={plainPostForClient}
       initialChapterNumber={typeof requestedChapterNum === 'number' && !isNaN(requestedChapterNum) ? requestedChapterNum : undefined}
+      initialBookmark={ownBookmark}
     />
   );
 }

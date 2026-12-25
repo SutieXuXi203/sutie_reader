@@ -571,11 +571,9 @@ export function DonateClient({
     <main id="main-content" className="min-h-screen text-foreground transition-colors pt-24 pb-12 flex flex-col relative">
       <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full flex-1 flex flex-col items-center">
         <div className={cn('w-full mt-2 sm:mt-4', activeInvoice ? 'max-w-4xl' : 'max-w-2xl')}>
-          <motion.div
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.22, ease: APPLE_EASE }}
-            className="mb-5"
+          <div
+            className="enter-up mb-5"
+            style={{ animationDuration: '220ms' }}
           >
             <motion.div
               whileTap={{ scale: 0.97 }}
@@ -593,19 +591,15 @@ export function DonateClient({
                 Về trang chủ
               </Link>
             </motion.div>
-          </motion.div>
+          </div>
 
-          <motion.section
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.26, delay: 0.03, ease: APPLE_EASE }}
-            className="border border-border bg-card/80 backdrop-blur-md rounded-[8px] p-5 sm:p-8 shadow-sm"
+          <section
+            className="enter-up enter-up-12 border border-border bg-card/80 backdrop-blur-md rounded-[8px] p-5 sm:p-8 shadow-sm"
+            style={{ animationDuration: '260ms', animationDelay: '30ms' }}
           >
-            <motion.div
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.22, delay: 0.06, ease: APPLE_EASE }}
-              className="text-center max-w-xl mx-auto mb-7"
+            <div
+              className="enter-up enter-up-8 text-center max-w-xl mx-auto mb-7"
+              style={{ animationDuration: '220ms', animationDelay: '60ms' }}
             >
               <p className="text-[10px] font-bold uppercase tracking-wider text-primary mb-2 inline-flex items-center justify-center gap-1.5 px-2.5 py-1 rounded-full bg-secondary border border-border/80">
                 <Heart className="w-3.5 h-3.5 text-rose-500 fill-rose-500/20" />
@@ -617,7 +611,7 @@ export function DonateClient({
               <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
                 Khoản ủng hộ của bạn giúp duy trì máy chủ và hỗ trợ nhóm dịch. Bạn có thể chuyển khoản bằng mã VietQR hoặc qua ứng dụng ngân hàng.
               </p>
-            </motion.div>
+            </div>
 
             <AnimatePresence mode="wait" initial={false}>
             {!activeInvoice ? (
@@ -1288,7 +1282,7 @@ export function DonateClient({
                 Liên hệ nhóm dịch →
               </Link>
             </div>
-          </motion.section>
+          </section>
         </div>
       </div>
     </main>

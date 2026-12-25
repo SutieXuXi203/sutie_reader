@@ -4,6 +4,62 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { generateTilePermutation } from '@/lib/scramble';
 import { ImageIcon, RefreshCw } from 'lucide-react';
 
+type PageSource = HTMLImageElement | ImageBitmap;
+
+export interface PageSize {
+  width: number;
+  height: number;
+}
+
+function loadViaImageElement(src: string, signal: AbortSignal): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new window.Image();
+    if (!src.startsWith('/') && !src.startsWith('data:')) {
+      img.crossOrigin = 'anonymous';
+    }
+    const cleanup = () => {
+      img.onload = null;
+      img.onerror = null;
+      signal.removeEventListener('abort', onAbort);
+    };
+    const onAbort = () => {
+      cleanup();
+      img.src = '';
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    img.onload = () => {
+      cleanup();
+      resolve(img);
+    };
+    img.onerror = () => {
+      cleanup();
+      reject(new Error('Image load failed'));
+    };
+    signal.addEventListener('abort', onAbort);
+    img.src = src;
+  });
+}
+
+/**
+ * Tải ảnh đã xáo trộn. `createImageBitmap(blob)` giải mã trên luồng nền; vẽ thẳng từ `<img>` khiến trình duyệt
+ * giải mã cả trang ngay trên luồng chính lúc raster canvas và làm khựng thao tác cuộn/chạm.
+ * Hủy `signal` sẽ dừng luôn lượt tải đang dở.
+ */
+async function loadPageSource(src: string, signal: AbortSignal, priority: RequestPriority): Promise<PageSource> {
+  if (!src.startsWith('/') || typeof createImageBitmap !== 'function') {
+    return loadViaImageElement(src, signal);
+  }
+  const response = await fetch(src, { signal, credentials: 'same-origin', priority });
+  if (!response.ok) throw new Error(`Image request failed with ${response.status}`);
+  const blob = await response.blob();
+  try {
+    return await createImageBitmap(blob);
+  } catch {
+    signal.throwIfAborted();
+    return loadViaImageElement(src, signal);
+  }
+}
+
 interface ScrambledCanvasProps {
   src: string;
   seedKey: string;
@@ -13,7 +69,9 @@ interface ScrambledCanvasProps {
   idx?: number;
   className?: string;
   showLoadingSkeleton?: boolean;
-  onLoad?: () => void;
+  /** Trang người đọc đang chờ được ưu tiên băng thông hơn các trang tải trước. */
+  fetchPriority?: RequestPriority;
+  onLoad?: (size: PageSize) => void;
   onError?: () => void;
 }
 
@@ -25,12 +83,12 @@ export const ScrambledCanvas = React.memo(function ScrambledCanvas({
   idx = 0,
   className = 'w-full h-auto block select-none',
   showLoadingSkeleton = true,
+  fetchPriority = 'auto',
   onLoad,
   onError,
 }: ScrambledCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const rawImgRef = useRef<HTMLImageElement | null>(null);
-  const loadGenRef = useRef(0);
+  const loadControllerRef = useRef<AbortController | null>(null);
   const [status, setStatus] = useState<'loading' | 'loaded' | 'error'>('loading');
   const [isRetrying, setIsRetrying] = useState(false);
 
@@ -38,17 +96,18 @@ export const ScrambledCanvas = React.memo(function ScrambledCanvas({
   onLoadRef.current = onLoad;
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
+  const fetchPriorityRef = useRef(fetchPriority);
+  fetchPriorityRef.current = fetchPriority;
 
-  const drawReconstructedImage = useCallback(() => {
-    const img = rawImgRef.current;
+  const drawReconstructedImage = useCallback((source: PageSource, scrambledSrc: string) => {
     const canvas = canvasRef.current;
-    if (!img || !canvas) return;
+    if (!canvas) return;
 
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const naturalW = img.naturalWidth;
-    const naturalH = img.naturalHeight;
+    const naturalW = 'naturalWidth' in source ? source.naturalWidth : source.width;
+    const naturalH = 'naturalHeight' in source ? source.naturalHeight : source.height;
     if (!naturalW || !naturalH) return;
 
     const totalTiles = rows * cols;
@@ -78,7 +137,7 @@ export const ScrambledCanvas = React.memo(function ScrambledCanvas({
       const dx = (origIndex % cols) * tileW;
       const dy = Math.floor(origIndex / cols) * tileH;
 
-      ctx.drawImage(img, sx, sy, tileW, tileH, dx, dy, tileW, tileH);
+      ctx.drawImage(source, sx, sy, tileW, tileH, dx, dy, tileW, tileH);
     }
 
     // 2. Tamper-proof canvas export APIs: return scrambled image to scraper tools
@@ -86,7 +145,7 @@ export const ScrambledCanvas = React.memo(function ScrambledCanvas({
       Object.defineProperty(canvas, 'toDataURL', {
         value: () => {
           console.warn('[Security] Canvas export is protected.');
-          return rawImgRef.current?.src || 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+          return scrambledSrc || 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
         },
         configurable: true,
         writable: true,
@@ -105,73 +164,49 @@ export const ScrambledCanvas = React.memo(function ScrambledCanvas({
     }
 
     setStatus('loaded');
-    onLoadRef.current?.();
+    onLoadRef.current?.({ width: renderW, height: renderH });
   }, [rows, cols, seedKey]);
 
+  const loadAndDraw = useCallback(
+    async (targetSrc: string, reportError: boolean) => {
+      loadControllerRef.current?.abort();
+      const controller = new AbortController();
+      loadControllerRef.current = controller;
+      const { signal } = controller;
+      try {
+        const source = await loadPageSource(targetSrc, signal, fetchPriorityRef.current);
+        if (!signal.aborted) drawReconstructedImage(source, targetSrc);
+        if ('close' in source) source.close();
+      } catch {
+        if (signal.aborted) return;
+        setStatus('error');
+        if (reportError) onErrorRef.current?.();
+      }
+    },
+    [drawReconstructedImage]
+  );
+
   useEffect(() => {
-    const gen = ++loadGenRef.current;
     const canvas = canvasRef.current;
     setStatus('loading');
-    const img = new window.Image();
-    if (!src.startsWith('/') && !src.startsWith('data:')) {
-      img.crossOrigin = 'anonymous';
-    }
-    rawImgRef.current = img;
-
-    img.onload = () => {
-      if (loadGenRef.current !== gen) return;
-      drawReconstructedImage();
-    };
-
-    img.onerror = () => {
-      if (loadGenRef.current !== gen) return;
-      setStatus('error');
-      onErrorRef.current?.();
-    };
-
-    img.src = src;
+    void loadAndDraw(src, true);
 
     return () => {
-      loadGenRef.current += 1;
-      if (rawImgRef.current) {
-        rawImgRef.current.onload = null;
-        rawImgRef.current.onerror = null;
-        rawImgRef.current = null;
-      }
+      loadControllerRef.current?.abort();
+      loadControllerRef.current = null;
       // Giải phóng GPU VRAM và bộ nhớ Canvas lập tức khi unmount
       if (canvas) {
         canvas.width = 0;
         canvas.height = 0;
       }
     };
-  }, [src, drawReconstructedImage]);
+  }, [src, loadAndDraw]);
 
-  const handleRetry = () => {
-    const gen = ++loadGenRef.current;
-    if (rawImgRef.current) {
-      rawImgRef.current.onload = null;
-      rawImgRef.current.onerror = null;
-    }
+  const handleRetry = async () => {
     setIsRetrying(true);
     setStatus('loading');
-    const freshSrc = `${src}${src.includes('?') ? '&' : '?'}t=${Date.now()}`;
-    const img = new window.Image();
-    if (!freshSrc.startsWith('/') && !freshSrc.startsWith('data:')) {
-      img.crossOrigin = 'anonymous';
-    }
-    rawImgRef.current = img;
-
-    img.onload = () => {
-      if (loadGenRef.current !== gen) return;
-      drawReconstructedImage();
-      setIsRetrying(false);
-    };
-    img.onerror = () => {
-      if (loadGenRef.current !== gen) return;
-      setStatus('error');
-      setIsRetrying(false);
-    };
-    img.src = freshSrc;
+    await loadAndDraw(`${src}${src.includes('?') ? '&' : '?'}t=${Date.now()}`, false);
+    setIsRetrying(false);
   };
 
   return (
@@ -211,7 +246,8 @@ export const ScrambledCanvas = React.memo(function ScrambledCanvas({
       <canvas
         ref={canvasRef}
         className={`${className} transition-opacity duration-300 ${
-          status === 'loaded' ? 'opacity-100' : 'opacity-0'
+          // Canvas chưa vẽ có kích thước mặc định 300×150: neo sẵn lên mép trên để lúc vẽ xong không bị tính là xê dịch bố cục
+          status === 'loaded' ? 'opacity-100' : 'absolute inset-x-0 top-0 opacity-0'
         }`}
         style={{ pointerEvents: 'none' }}
       />

@@ -7,7 +7,6 @@ import { usePathname } from 'next/navigation';
 import { useAuth } from '@/providers/AuthContext';
 import { usePreloader } from '@/providers/PreloaderContext';
 import { useTheme } from 'next-themes';
-import { motion, AnimatePresence } from 'motion/react';
 
 // Tải lười SakugaProgressBar (canvas VFX ~32KB source) để không nằm trong root bundle của mọi trang
 const SakugaProgressBar = dynamic(
@@ -20,7 +19,8 @@ const STICKER_FRAMES = [
   '/images_welcome/sticker_vuivehanhphuc.webp',
 ];
 const BUBBLE_IMAGE = '/bubblechat_images/bubble_chat.webp';
-// Đã xem màn hình chờ trong phiên này thì các lần tải lại sau bỏ qua luôn
+// Đã xem màn hình chờ trong phiên này thì các lần tải lại sau bỏ qua luôn.
+// Script trong layout.tsx đọc cùng khóa này để ẩn màn hình chờ trước lần vẽ đầu tiên.
 const PRELOADER_SEEN_KEY = 'lubu:preloader-seen';
 
 export function SitePreloader() {
@@ -32,7 +32,6 @@ export function SitePreloader() {
   const isDark = resolvedTheme !== 'light';
   const [frameIndex, setFrameIndex] = useState(0);
   const [progress, setProgress] = useState(0);
-  const [showBubble, setShowBubble] = useState(false);
   const [isFading, setIsFading] = useState(false);
   const [isMounted, setIsMounted] = useState(isHome);
   const unmountTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -62,15 +61,6 @@ export function SitePreloader() {
     });
     return () => cancelAnimationFrame(frame);
   }, [isHome, finishPreloader]);
-
-  // Kích hoạt bong bóng chat xuất hiện sau 200ms
-  useEffect(() => {
-    if (!isHome || !isMounted) return;
-    const timer = setTimeout(() => {
-      setShowBubble(true);
-    }, 200);
-    return () => clearTimeout(timer);
-  }, [isHome, isMounted]);
 
   // 1. Chuyển đổi khung hình chậm rãi, êm dịu (750ms mỗi ảnh)
   useEffect(() => {
@@ -181,7 +171,7 @@ export function SitePreloader() {
 
   return (
     <div
-      className={`fixed inset-0 z-[99999] bg-white dark:bg-black text-neutral-900 dark:text-white flex flex-col items-center justify-center select-none transition-[opacity,transform] duration-300 ease-out overflow-hidden ${
+      className={`site-preloader fixed inset-0 z-[99999] bg-white dark:bg-black text-neutral-900 dark:text-white flex flex-col items-center justify-center select-none transition-[opacity,transform] duration-300 ease-out overflow-hidden ${
         isFading ? 'opacity-0 scale-[1.03] pointer-events-none' : 'opacity-100 scale-100'
       }`}
       aria-hidden={isFading}
@@ -195,56 +185,42 @@ export function SitePreloader() {
       <div className="relative z-10 flex flex-col items-center justify-center max-w-md sm:max-w-lg w-full px-4 sm:px-6 -translate-y-20 sm:-translate-y-16">
         {/* Bong bóng chat hình ảnh xuất hiện sau 1s nở êm ái, bập bềnh nhẹ nhàng, tuyệt đối không bị giật, biến mất hay méo hình */}
         <div className="relative w-64 h-64 sm:w-72 sm:h-72 -mb-8 sm:-mb-10 flex items-center justify-center">
-          <AnimatePresence>
-            {showBubble && (
-              <motion.div
-                key="bubble-chat-box"
-                initial={{ scale: 0.35, opacity: 0, y: 18 }}
-                animate={{ scale: 1, opacity: 1, y: 0 }}
-                transition={{
-                  type: "spring",
-                  stiffness: 260,
-                  damping: 18,
-                  mass: 0.7,
+          {/* Nằm sẵn trong HTML từ server và nảy lên bằng CSS sau 200ms, không phải chờ hydration */}
+          <div className="relative w-full h-full flex items-center justify-center origin-bottom animate-bubble-pop">
+            {/* Lớp trôi bồng bềnh êm dịu liên tục, giữ nguyên 100% tỉ lệ hình & chữ */}
+            <div className="relative w-full h-full flex items-center justify-center animate-bubble-bob">
+              <Image
+                src={BUBBLE_IMAGE}
+                alt=""
+                width={480}
+                height={480}
+                priority
+                className="w-full h-full object-contain filter drop-shadow-[0_8px_20px_rgba(0,0,0,0.12)]"
+                unoptimized
+              />
+              {/* Đoạn text nằm chuẩn xác 100% chính giữa khung nét đứt của bong bóng chat, nét chữ sắc nét chuẩn vector */}
+              <div
+                className="absolute -translate-x-1/2 -translate-y-1/2 flex items-center justify-center text-center pointer-events-none"
+                style={{
+                  left: '48.3%',
+                  top: '55.0%',
                 }}
-                className="relative w-full h-full flex items-center justify-center origin-bottom"
               >
-                {/* Lớp trôi bồng bềnh êm dịu liên tục, giữ nguyên 100% tỉ lệ hình & chữ */}
-                <div className="relative w-full h-full flex items-center justify-center animate-bubble-bob">
-                  <Image
-                    src={BUBBLE_IMAGE}
-                    alt=""
-                    width={480}
-                    height={480}
-                    priority
-                    className="w-full h-full object-contain filter drop-shadow-[0_8px_20px_rgba(0,0,0,0.12)]"
-                    unoptimized
-                  />
-                  {/* Đoạn text nằm chuẩn xác 100% chính giữa khung nét đứt của bong bóng chat, nét chữ sắc nét chuẩn vector */}
-                  <div
-                    className="absolute -translate-x-1/2 -translate-y-1/2 flex items-center justify-center text-center pointer-events-none"
-                    style={{
-                      left: '48.3%',
-                      top: '55.0%',
-                    }}
-                  >
-                    <p
-                      className="text-[18px] sm:text-[20px] font-normal text-neutral-800 tracking-[0.02em] select-none whitespace-nowrap antialiased"
-                      style={{
-                        fontFamily: "'UTM Cookies', cursive, sans-serif",
-                        fontWeight: 400,
-                        WebkitFontSmoothing: 'antialiased',
-                        MozOsxFontSmoothing: 'grayscale',
-                        textRendering: 'optimizeLegibility',
-                      }}
-                    >
-                      Chào bạn!
-                    </p>
-                  </div>
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
+                <p
+                  className="text-[18px] sm:text-[20px] font-normal text-neutral-800 tracking-[0.02em] select-none whitespace-nowrap antialiased"
+                  style={{
+                    fontFamily: "'UTM Cookies', cursive, sans-serif",
+                    fontWeight: 400,
+                    WebkitFontSmoothing: 'antialiased',
+                    MozOsxFontSmoothing: 'grayscale',
+                    textRendering: 'optimizeLegibility',
+                  }}
+                >
+                  Chào bạn!
+                </p>
+              </div>
+            </div>
+          </div>
         </div>
 
         {/* Khung Sticker động luân phiên như ảnh GIF */}

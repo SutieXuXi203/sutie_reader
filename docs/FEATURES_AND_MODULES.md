@@ -21,6 +21,7 @@ Tài liệu tổng hợp toàn bộ tính năng hướng người dùng, tính n
   - **Lazy load theo chương:** SSR tại [`posts/[id]/page.tsx`](../src/app/posts/%5Bid%5D/page.tsx) chỉ trả ảnh của chương đang mở đầu tiên (`initialChapterIdx`), hoặc nếu client tự hydrate sau khi đăng nhập sẽ gọi `GET /api/posts/[id]?lite=1`. Khi đọc một chương, client tải ảnh chương kế tiếp trước qua `GET /api/posts/[id]/chapters/[chapterNumber]`.
   - **Xáo trộn ảnh 8×8 (Server Scramble + Canvas Descramble):** Route [`/api/image/[id]`](../src/app/api/image/%5Bid%5D/route.ts) cắt ảnh gốc thành lưới `8×8` (64 ô), hoán vị bằng PRNG **Mulberry32** ([`scramble.ts`](../src/lib/scramble.ts)) với seed dẫn xuất từ `fileId` + salt nội bộ (`deriveScrambleSeed`), xuất WebP (`quality: 90`) qua `sharp` ([`scramble-server.ts`](../src/lib/scramble-server.ts)). Trình duyệt giải xáo trộn lên `<canvas>` trong [`ScrambledCanvas`](../src/components/ScrambledCanvas.tsx) với `imageSmoothingEnabled = false`, ghi đè `toDataURL`/`toBlob` và phủ overlay chống chuột phải/kéo thả.
   - **Virtual Windowing (Giải phóng VRAM):** [`ReaderImage`](../src/components/ReaderImage.tsx) dùng `IntersectionObserver` (`rootMargin: 2500px 0px`), tự hủy `<canvas>` (`width = 0; height = 0`) khi cuộn xa quá 2500px để tránh tràn RAM trên iOS Safari với chương dài; tự động retry khi lỗi mạng và có nút tải lại thủ công.
+  - **Thứ tự tải:** Trang người đọc đang chờ (trang đã lưu hoặc trang đầu chương) được tải xong trước (`lead`), các trang lân cận chờ (`hold`) tới khi trang đó xong, lỗi hoặc quá 6 giây. `ScrambledCanvas` giải mã bằng `createImageBitmap(blob)` ngoài luồng chính và hủy lượt tải khi unmount.
   - **EyeCare (Màu ấm):** Phủ lớp ấm `bg-[#f4ecd8] opacity-50 mix-blend-multiply`, lưu trạng thái trong `localStorage` (`eyeCareMode`).
   - **Auto-scroll / Auto-flip:** Phím `Space` hoặc nút Play/Pause để bật/tắt; 2 chế độ **Cuộn** (`scroll` dùng `requestAnimationFrame`) và **Lật trang** (`flip` lật từng trang theo chu kỳ `4000 / autoSpeed` ms) với 6 mức tốc độ (`0.25x`, `0.5x`, `1x`, `1.25x`, `1.5x`, `2x`); phím `ArrowLeft` / `ArrowRight` chuyển chương; thanh điều hướng tự ẩn sau 3s–3.5s khi không tương tác.
   - **Cảnh báo nội dung 18+ (NSFW Gate):** Nếu truyện có tag chứa `18+`, hiển thị màn hình xác nhận đủ 18 tuổi trước khi render ảnh.
@@ -60,7 +61,8 @@ Tài liệu tổng hợp toàn bộ tính năng hướng người dùng, tính n
 
 - Khi người dùng đã đăng nhập cuộn đọc trong [`PostDetailClient`](../src/app/posts/%5Bid%5D/PostDetailClient.tsx), hệ thống debounce `1500ms` và tự động gọi `saveBookmarkAction` lưu `{ postId, chapterIndex, currentPage, totalPages }` vào MongoDB (mỗi cặp `userId + postId` là duy nhất).
 - Nếu đọc tới trang cuối của chương cuối, bookmark tự động được xóa (`deleteBookmarkAction`). Người dùng cũng có thể bấm nút Bookmark thủ công trên thanh reader hoặc nút `X` xóa thẻ ở mục **"Đang đọc dở"** trên trang chủ.
-- Khi quay lại truyện, reader tự động chuyển tới đúng chương đã lưu (`pendingResume`), chờ ảnh chương tải xong rồi cuộn mượt (`scrollIntoView`) tới đúng trang và hiện toast thông báo.
+- Khi quay lại truyện, server đọc bookmark ([`src/lib/bookmarks.ts`](../src/lib/bookmarks.ts)) và mở thẳng chương đã lưu (`resolveResumeTarget` trong [`src/lib/readerResume.ts`](../src/lib/readerResume.ts), dùng chung cho server và client). Reader nhảy tới sát trang đã lưu (`pendingResume`), cuộn mượt (`scrollIntoView`) đoạn cuối và hiện toast thông báo.
+- Trang chủ nhận danh sách "Đang đọc dở" ngay trong SSR (`initialBookmarks`). Dữ liệu SSR chỉ dùng cho lần mount đầu: khi bấm Back, router trả lại payload cũ nên client gọi lại `GET /api/bookmarks`.
 
 ### 1.5. Ủng hộ / Donate ([`/donate`](../src/app/donate/page.tsx), [`DonateClient.tsx`](../src/app/donate/DonateClient.tsx))
 
@@ -108,7 +110,7 @@ Trang `/admin` được bảo vệ bởi [`proxy.ts`](../src/proxy.ts) (tự chu
 | Route / File | Loại | Quyền truy cập | Mô tả |
 | :--- | :--- | :--- | :--- |
 | [`src/app/layout.tsx`](../src/app/layout.tsx) | Server Layout | Toàn site | Nạp font `SF Pro Display` (400/500/700 WOFF2), metadata SEO, skip-link `#main-content`, nền lưới caro, `Providers`, `UploadProgressProvider`, `SmoothScrollProvider`, `SitePreloader`, `ServiceWorkerRegistration`, `DevToolsProtection`, `SiteNav`, `GooeyToastProvider`, `SpeedInsights`. |
-| [`src/app/template.tsx`](../src/app/template.tsx) | Client Template | Toàn site | Bọc children trong `<div className="animate-page-transition">` tạo hiệu ứng chuyển trang. |
+| [`src/app/template.tsx`](../src/app/template.tsx) | Server Template | Toàn site | Bọc children trong `<div className="enter-up">` tạo hiệu ứng chuyển trang bằng CSS. **Không** dùng motion `initial` ở đây: HTML từ server sẽ vô hình tới khi hydration xong. |
 | [`src/app/loading.tsx`](../src/app/loading.tsx) | UI Skeleton | Toàn site | Skeleton loading (thanh tìm kiếm, tag pills, lưới 12 thẻ tỉ lệ `3:4`). |
 | [`src/app/not-found.tsx`](../src/app/not-found.tsx) | Trang 404 | Toàn site | Trang báo lỗi 404 kèm liên kết về `/` và `/contact`. |
 | [`src/app/error.tsx`](../src/app/error.tsx) | Client Error Boundary | Toàn site | Bắt lỗi render, tự gửi báo cáo chi tiết về `POST /api/telegram/log`. |
@@ -154,7 +156,7 @@ Trang `/admin` được bảo vệ bởi [`proxy.ts`](../src/proxy.ts) (tự chu
 | Component | File | Sử dụng tại & Mô tả |
 | :--- | :--- | :--- |
 | `SiteNav` | [`src/components/SiteNav.tsx`](../src/components/SiteNav.tsx) | Header cố định (ẩn trên `/posts/*`, `/admin` và trang chủ khi chưa đăng nhập), thanh tiến trình cuộn (`ScrollProgress`), menu tài khoản, mobile drawer. |
-| `SitePreloader` | [`src/components/SitePreloader.tsx`](../src/components/SitePreloader.tsx) | Màn hình chờ lần đầu trong phiên (`sessionStorage` `lubu:preloader-seen`), sticker hoạt ảnh + bong bóng chat + `SakugaProgressBar`. |
+| `SitePreloader` | [`src/components/SitePreloader.tsx`](../src/components/SitePreloader.tsx) | Màn hình chờ lần đầu trong phiên (`sessionStorage` `lubu:preloader-seen`), sticker hoạt ảnh + bong bóng chat + `SakugaProgressBar`. Đợi sự kiện `load`, nên trang chủ hoãn bìa ngoài khung nhìn đầu tiên (`deferCover`) tới khi nó tắt. |
 | `SakugaProgressBar` | [`src/components/SakugaProgressBar.tsx`](../src/components/SakugaProgressBar.tsx) | Thanh tiến trình Canvas anime VFX (mây cuộn, sỏi nảy, chữ SFX manga `gogo`/`don`, tia sáng). Dùng bởi `SitePreloader`. |
 | `AuthDialog` | [`src/components/AuthDialog.tsx`](../src/components/AuthDialog.tsx) | Dialog đăng nhập, đăng ký OTP, xác thực OTP, bước nhập mã PIN và mascot tương tác. |
 | `ProfileDialog` | [`src/components/ProfileDialog.tsx`](../src/components/ProfileDialog.tsx) | Dialog chỉnh sửa tên hiển thị và cắt/upload ảnh đại diện (`react-easy-crop`, giới hạn chọn ảnh 25MB, payload sau cắt `<= 2MB`). |

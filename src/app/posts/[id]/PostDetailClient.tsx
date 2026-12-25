@@ -25,6 +25,8 @@ import { cn } from '@/lib/utils';
 import { notify } from '@/lib/notify';
 import { ReaderImage } from '@/components/ReaderImage';
 import { trackPostAccessAction } from '@/actions/postActions';
+import { getChapterPageCount, resolveResumeTarget, type ReaderBookmark, type ResumeTarget } from '@/lib/readerResume';
+import type { PageSize } from '@/components/ScrambledCanvas';
 import { saveBookmarkAction, getBookmarkAction, deleteBookmarkAction } from '@/actions/bookmarkActions';
 
 const AuthDialog = dynamic(() => import('@/components/AuthDialog').then(m => ({ default: m.AuthDialog })), { ssr: false });
@@ -47,10 +49,6 @@ interface Chapter {
   /** false = danh sách ảnh chưa được tải (tải theo từng chương qua /api/posts/[id]/chapters/[n]); undefined = đã đầy đủ */
   imagesLoaded?: boolean;
 }
-
-/** Số trang của chương, kể cả khi danh sách ảnh chưa được tải */
-const chapterPageCount = (chapter: Chapter | undefined): number =>
-  !chapter ? 0 : chapter.imagesLoaded === false ? chapter.imageCount ?? 0 : chapter.images.length;
 
 interface Post {
   _id: string;
@@ -75,11 +73,11 @@ interface Post {
   createdAt: string;
 }
 
-interface BookmarkData {
-  chapterIndex?: number;
-  currentPage: number;
-  totalPages: number;
-}
+// Payload SSR đã dùng: khi quay lại bằng nút Back, router trả đúng object cũ nên bookmark trong đó có thể đã lỗi thời
+const consumedPosts = new WeakSet<Post>();
+
+/** Trang đang chờ tải quá lâu thì mở khóa các trang còn lại, không để một ảnh treo chặn cả chương. */
+const LEAD_PAGE_TIMEOUT_MS = 6000;
 
 const clamp = (value: number, min: number, max: number) =>
   Math.min(Math.max(value, min), max);
@@ -126,9 +124,12 @@ const normalizeChapters = (post: Post | null): Chapter[] => {
 export default function PostDetailClient({
   initialPost,
   initialChapterNumber,
+  initialBookmark,
 }: {
   initialPost: Post | null;
   initialChapterNumber?: number;
+  /** `null`: chưa có bookmark. `undefined`: server chưa lấy được, client tự gọi `getBookmarkAction`. */
+  initialBookmark?: ReaderBookmark | null;
 }) {
   const router = useRouter();
   const [post, setPost] = useState<Post | null>(initialPost);
@@ -184,10 +185,18 @@ export default function PostDetailClient({
     const firstUnlocked = initialPost.chapters.findIndex((c) => !c.isLocked);
     return firstUnlocked >= 0 ? firstUnlocked : 0;
   }, [initialPost, initialChapterNumber]);
-  const [activeChapterIndex, setActiveChapterIndex] = useState(initialChapterIndex);
-  const [currentPage, setCurrentPage] = useState(0);
+  const [hasFreshBookmark] = useState(
+    () => initialBookmark !== undefined && initialPost !== null && !consumedPosts.has(initialPost)
+  );
+  const [serverResume] = useState<ResumeTarget | null>(() =>
+    hasFreshBookmark ? resolveResumeTarget(initialBookmark, normalizeChapters(initialPost)) : null
+  );
+  const [activeChapterIndex, setActiveChapterIndex] = useState(serverResume?.chapterIndex ?? initialChapterIndex);
+  const [currentPage, setCurrentPage] = useState(serverResume?.page ?? 0);
   const [nsfwAccepted, setNsfwAccepted] = useState(false);
-  const [hasBookmark, setHasBookmark] = useState(false);
+  const [hasBookmark, setHasBookmark] = useState(
+    serverResume !== null && (serverResume.chapterIndex > 0 || serverResume.page > 0)
+  );
   const [isChapterMenuOpen, setIsChapterMenuOpen] = useState(false);
   const [isAutoPlaying, setIsAutoPlaying] = useState(false);
   const [autoMode, setAutoMode] = useState<'scroll' | 'flip'>('scroll');
@@ -210,10 +219,25 @@ export default function PostDetailClient({
 
   const autoScrollMenuRef = useRef<HTMLDivElement | null>(null);
 
-  const [pendingResume, setPendingResume] = useState<{
-    chapterIndex: number;
-    page: number;
-  } | null>(null);
+  const [pendingResume, setPendingResume] = useState<ResumeTarget | null>(serverResume);
+  // Trang người đọc đang chờ (trang đã lưu hoặc trang đầu chương) được tải xong trước, sau đó mới tới các trang lân cận.
+  // Nếu tải song song, trên mạng chậm mọi trang chia đều băng thông và trang đang chờ lại hiện sau cùng.
+  const [resumeLead, setResumeLead] = useState<ResumeTarget | null>(serverResume);
+  const leadPage = resumeLead?.chapterIndex === activeChapterIndex ? resumeLead.page : 0;
+  const leadKey = `${activeChapterIndex}:${leadPage}`;
+  const [settledLead, setSettledLead] = useState<{ key: string; size?: PageSize } | null>(null);
+  const isLeadSettled = settledLead?.key === leadKey;
+  const leadSize = isLeadSettled ? settledLead.size : undefined;
+  const handleLeadSettled = useCallback(
+    (size?: PageSize) => {
+      setSettledLead((prev) => (prev?.key === leadKey && (prev.size || !size) ? prev : { key: leadKey, size }));
+    },
+    [leadKey]
+  );
+  useEffect(() => {
+    const timer = setTimeout(handleLeadSettled, LEAD_PAGE_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [handleLeadSettled]);
 
   const uiTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const imageRefs = useRef<(HTMLDivElement | null)[]>([]);
@@ -230,6 +254,9 @@ export default function PostDetailClient({
     () => (post?.tags || []).some((tag) => tag.toLowerCase().includes('18+')),
     [post?.tags]
   );
+  // Khi cổng 18+ còn mở, các trang truyện chưa có trong DOM: việc đọc tiếp, theo dõi trang và tự lưu phải đợi người đọc
+  // xác nhận, nếu không vị trí đã lưu bị bỏ qua hoặc ghi đè.
+  const isAgeGateOpen = isNSFW && !nsfwAccepted;
 
   const chaptersRef = useRef(chapters);
   const activeChapterIndexRef = useRef(activeChapterIndex);
@@ -691,6 +718,7 @@ export default function PostDetailClient({
       }
       setActiveChapterIndex(index);
       setCurrentPage(0);
+      setResumeLead(null);
       imageRefs.current = [];
       showUIRef.current = true;
       setShowUI(true);
@@ -742,10 +770,16 @@ export default function PostDetailClient({
     if (!post || !user) return;
     const structureKey = `${post._id}:${user.email}:${chapters.map((c) => (c.isLocked ? 'L' : 'U')).join('')}`;
     if (bookmarkKeyRef.current === structureKey) return;
+    const isFirstLookup = bookmarkKeyRef.current === '';
     bookmarkKeyRef.current = structureKey;
+    if (isFirstLookup && hasFreshBookmark && initialPost) {
+      consumedPosts.add(initialPost);
+      initialScrollDone.current = true;
+      return;
+    }
     const fetchBookmark = async () => {
       try {
-        const data = (await getBookmarkAction(post._id)) as BookmarkData | null;
+        const data = (await getBookmarkAction(post._id)) as ReaderBookmark | null;
         if (data && chapters.length > 0) {
             const savedChapter = clamp(data.chapterIndex ?? 0, 0, chapters.length - 1);
             const targetChap = chapters[savedChapter];
@@ -753,7 +787,7 @@ export default function PostDetailClient({
               initialScrollDone.current = true;
               return;
             }
-            const maxPage = Math.max(chapterPageCount(targetChap) - 1, 0);
+            const maxPage = Math.max(getChapterPageCount(targetChap) - 1, 0);
             const savedPage = clamp(data.currentPage ?? 0, 0, maxPage);
 
             if (savedChapter > 0 || savedPage > 0) {
@@ -764,6 +798,7 @@ export default function PostDetailClient({
               setActiveChapterIndex(savedChapter);
               setCurrentPage(savedPage);
               setPendingResume({ chapterIndex: savedChapter, page: savedPage });
+              setResumeLead({ chapterIndex: savedChapter, page: savedPage });
             }
           }
       } catch (error) {
@@ -773,10 +808,26 @@ export default function PostDetailClient({
       }
     };
     fetchBookmark();
-  }, [post, user, chapters]);
+  }, [post, user, chapters, hasFreshBookmark, initialPost]);
+
+  // Nhảy tức thì tới sát trang đã lưu, phần cuộn mượt bên dưới chỉ còn đoạn cuối.
+  // Cuộn mượt cả chặng dài sẽ kéo mọi trang đi ngang qua vào vùng tải và tải cả chương.
+  const approachedResumeRef = useRef<ResumeTarget | null>(null);
+  useEffect(() => {
+    if (isAgeGateOpen || !pendingResume || approachedResumeRef.current === pendingResume) return;
+    if (pendingResume.chapterIndex !== activeChapterIndex) return;
+    if (chapters[activeChapterIndex]?.imagesLoaded === false) return;
+    const target = imageRefs.current[pendingResume.page];
+    if (!target) return;
+    approachedResumeRef.current = pendingResume;
+    const distance = target.getBoundingClientRect().top;
+    if (distance > window.innerHeight * 1.5) {
+      window.scrollTo({ top: window.scrollY + distance - window.innerHeight * 0.6, behavior: 'instant' });
+    }
+  }, [pendingResume, activeChapterIndex, chapters, isAgeGateOpen]);
 
   useEffect(() => {
-    if (!post || !pendingResume) return;
+    if (!post || !pendingResume || isAgeGateOpen) return;
     if (pendingResume.chapterIndex !== activeChapterIndex) return;
 
     const activeChapter = chapters[activeChapterIndex];
@@ -790,15 +841,17 @@ export default function PostDetailClient({
           `Tiếp tục từ ${activeChapter?.title || `Chương ${activeChapterIndex + 1}`} · trang ${pendingResume.page + 1
           }`
         );
+      } else {
+        setResumeLead(null);
       }
       setPendingResume(null);
     }, 800);
 
     return () => clearTimeout(timer);
-  }, [pendingResume, activeChapterIndex, post, chapters]);
+  }, [pendingResume, activeChapterIndex, post, chapters, isAgeGateOpen]);
 
   useEffect(() => {
-    if (!post || !user) return;
+    if (!post || !user || isAgeGateOpen) return;
     if (!initialScrollDone.current) return;
 
     const activeChapter = chapters[activeChapterIndex];
@@ -836,7 +889,7 @@ export default function PostDetailClient({
     return () => {
       if (saveTimer.current) clearTimeout(saveTimer.current);
     };
-  }, [currentPage, activeChapterIndex, post, user, hasBookmark, removeBookmark, chapters]);
+  }, [currentPage, activeChapterIndex, post, user, hasBookmark, removeBookmark, chapters, isAgeGateOpen]);
 
   useEffect(() => {
     resetUiTimer(3500);
@@ -884,7 +937,7 @@ export default function PostDetailClient({
   }, [isChapterMenuOpen, resetUiTimer]);
 
   useEffect(() => {
-    if (!post) return;
+    if (!post || isAgeGateOpen) return;
     const activeChapter = chapters[activeChapterIndex];
     if (!activeChapter || activeChapter.images.length === 0) {
       setCurrentPage(0);
@@ -963,7 +1016,7 @@ export default function PostDetailClient({
         scrollRafRef.current = null;
       }
     };
-  }, [post, activeChapterIndex, chapters]);
+  }, [post, activeChapterIndex, chapters, isAgeGateOpen]);
 
   useEffect(() => {
     let scrollRafId: number;
@@ -1057,11 +1110,8 @@ export default function PostDetailClient({
   if (!user) {
     return (
       <main id="main-content" className="min-h-screen flex flex-col items-center justify-center text-foreground px-6 text-center">
-        <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.24, ease: APPLE_EASE }}
-          className="flex flex-col items-center"
+        <div
+          className="enter-up enter-up-12 flex flex-col items-center"
         >
           <div className="w-20 h-20 bg-card rounded-[12px] flex items-center justify-center mb-6 border border-border shadow-lg">
             <AnimatedLock className="w-10 h-10 text-primary" />
@@ -1088,7 +1138,7 @@ export default function PostDetailClient({
               Về trang chủ
             </Link>
           </div>
-        </motion.div>
+        </div>
         {isAuthDialogOpen && (
           <AuthDialog open={isAuthDialogOpen} onOpenChange={setIsAuthDialogOpen} />
         )}
@@ -1124,11 +1174,8 @@ export default function PostDetailClient({
     if (!isAllowed) {
       return (
         <main id="main-content" className="min-h-screen flex flex-col items-center justify-center text-foreground px-6 text-center">
-          <motion.div
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.24, ease: APPLE_EASE }}
-            className="flex flex-col items-center"
+          <div
+            className="enter-up enter-up-12 flex flex-col items-center"
           >
             <div className="w-20 h-20 bg-card rounded-[12px] flex items-center justify-center mb-6 border border-border shadow-lg">
               <AnimatedShieldAlert className="w-10 h-10 text-amber-500" />
@@ -1156,7 +1203,7 @@ export default function PostDetailClient({
                 Về trang chủ
               </Link>
             </div>
-          </motion.div>
+          </div>
           {isAuthDialogOpen && (
             <AuthDialog open={isAuthDialogOpen} onOpenChange={setIsAuthDialogOpen} />
           )}
@@ -1498,10 +1545,14 @@ export default function PostDetailClient({
                   src={img}
                   alt={`Trang ${idx + 1}`}
                   idx={idx}
-                  width={1200}
-                  height={1800}
+                  // Các trang sau trang đầu tiên đã tải thường cùng khổ với nó; trang phía trước giữ khổ mặc định để không xê dịch vị trí đọc
+                  width={idx > leadPage && leadSize ? leadSize.width : 1200}
+                  height={idx > leadPage && leadSize ? leadSize.height : 1800}
                   className="w-full h-auto block select-none"
-                  priority={idx < 5}
+                  priority={idx >= leadPage && idx < leadPage + 5}
+                  lead={idx === leadPage}
+                  hold={!isLeadSettled && idx !== leadPage}
+                  onSettled={idx === leadPage ? handleLeadSettled : undefined}
                 />
               </div>
             ))

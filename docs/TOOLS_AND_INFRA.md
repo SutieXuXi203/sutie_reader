@@ -132,7 +132,7 @@ Tài liệu dưới đây tổng hợp toàn bộ biến trong [`.env.example`](
 | :--- | :---: | :--- | :--- |
 | `GOOGLE_CLIENT_ID` | Khi lưu ảnh Drive | `...apps.googleusercontent.com` | OAuth2 Client ID (dùng chung cho Worker và nhánh fallback `driveDirect.ts`). |
 | `GOOGLE_CLIENT_SECRET` | Khi lưu ảnh Drive | `your_google_oauth_client_secret` | OAuth2 Client Secret. |
-| `GOOGLE_REFRESH_TOKEN` | Khi lưu ảnh Drive | `your_google_oauth_refresh_token` | OAuth2 Refresh Token có scope `drive` (xem [`oauth2_instructions.md`](../oauth2_instructions.md)). |
+| `GOOGLE_REFRESH_TOKEN` | Khi lưu ảnh Drive | `your_google_oauth_refresh_token` | OAuth2 Refresh Token có scope `drive` (xem [`oauth2_instructions.md`](oauth2_instructions.md)). |
 | `GOOGLE_DRIVE_FOLDER_ID` | **Có** (khi dùng Drive) | `your_google_drive_parent_folder_id` | ID (hoặc URL) thư mục gốc trên Google Drive; Worker và `driveDirect.ts` chỉ phục vụ ảnh bên trong thư mục này. |
 
 ### G. Cloudflare Worker & Bảo mật Ảnh DRM

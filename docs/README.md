@@ -17,7 +17,7 @@ Tài liệu tham chiếu chính thức cho toàn bộ kiến trúc, tính năng,
 | 🛡️ **[SECURITY_RULES.md](SECURITY_RULES.md)** | Kiến trúc bảo mật thực tế: JWT session vs `scope` (`upload`, `site_unlock`), xáo trộn ảnh 8×8, HMAC Signed URL (TTL 120s), RBAC, rate limit, CSP. | **Bắt buộc** trước khi chạm vào auth, phân quyền, ảnh, webhook, token. |
 | 🧪 **[TESTING_MONITORING.md](TESTING_MONITORING.md)** | Quy trình kiểm thử (kiểm thử đơn vị bằng `npm test`, `test:integration`, `tsc`, `lint`, `check-mojibake`, `build`), CI và hệ thống log Telegram. | **Bắt buộc** trước khi kết thúc tác vụ và khi xử lý lỗi/monitoring. |
 | 🎨 **[UI_DESIGN_SYSTEM.md](UI_DESIGN_SYSTEM.md)** | Hệ thống màu OKLCH Light/Dark, font `SF Pro Display` & `UTM Cookies`, `@base-ui/react`, `PostCard`, `ReaderImage`/`ScrambledCanvas`, `notify`, A11y & z-index. | Khi xây dựng/chỉnh sửa giao diện, component, CSS, modal hoặc trải nghiệm đọc. |
-| 🔑 **[../oauth2_instructions.md](../oauth2_instructions.md)** | Hướng dẫn tạo OAuth 2.0 Client ID/Secret và lấy Refresh Token cho Google Drive. | Khi cấu hình hoặc xoay vòng chứng chỉ Google Drive Storage. |
+| 🔑 **[oauth2_instructions.md](oauth2_instructions.md)** | Hướng dẫn tạo OAuth 2.0 Client ID/Secret và lấy Refresh Token cho Google Drive. | Khi cấu hình hoặc xoay vòng chứng chỉ Google Drive Storage. |
 
 ### Báo cáo kiểm thử & QA (`docs/`)
 
@@ -27,6 +27,11 @@ Tài liệu tham chiếu chính thức cho toàn bộ kiến trúc, tính năng,
 | 🐞 **[BUG-REPORT.md](BUG-REPORT.md)** | Danh sách chi tiết lỗi (`BUG-001`..`BUG-022`), mức độ nghiêm trọng, cách tái hiện và trạng thái xử lý. |
 | ✅ **[TEST-CASE-REPORT.md](TEST-CASE-REPORT.md)** | Bảng 64 test cases theo từng nhóm (UI, Functional, API, Performance, Security, Compatibility, Integration). |
 | 🔧 **[FIX-REPORT.md](FIX-REPORT.md)** | Danh sách tệp đã sửa, nguyên nhân/cách khắc phục và kết quả regression testing. |
+| 🌐 **[WEBSITE-PERFORMANCE-AUDIT.md](WEBSITE-PERFORMANCE-AUDIT.md)** | Đánh giá hiệu suất toàn website. |
+| 📱 **[MOBILE-PERFORMANCE-REPORT.md](MOBILE-PERFORMANCE-REPORT.md)** | Hiện trạng hiệu suất mobile trước khi tối ưu, môi trường đo và danh sách vấn đề. |
+| 📈 **[MOBILE-PERFORMANCE-BEFORE-AFTER.md](MOBILE-PERFORMANCE-BEFORE-AFTER.md)** | So sánh số đo mobile trước và sau khi tối ưu. |
+| 🛠️ **[MOBILE-PERFORMANCE-FIXES.md](MOBILE-PERFORMANCE-FIXES.md)** | Các sửa đổi hiệu suất mobile: file, nguyên nhân, cách sửa, kết quả. |
+| 🧾 **[MOBILE-REGRESSION-REPORT.md](MOBILE-REGRESSION-REPORT.md)** | Kết quả kiểm tra hồi quy sau khi tối ưu mobile và các vấn đề còn lại. |
 
 ---
 
@@ -56,9 +61,9 @@ sutie_reader/
 ├── cloudflare-worker/          # Cloudflare Worker proxy ảnh Google Drive & xác thực HMAC
 │   ├── index.js
 │   └── wrangler.toml
-├── docs/                       # Toàn bộ tài liệu kỹ thuật & tiến độ dự án (9 tài liệu)
+├── docs/                       # Tài liệu kỹ thuật, hướng dẫn, tiến độ & các báo cáo của dự án
 ├── public/                     # Tài nguyên tĩnh (fonts/, blurImg/, donate/, sw.js, icons)
-│   └── fonts/                  # SFPRODISPLAY*.woff2/.otf & UTM-Cookies.ttf
+│   └── fonts/                  # SFPRODISPLAY*.woff2/.otf & UTM-Cookies.woff2/.ttf
 ├── scripts/                    # Scripts kiểm tra & seed dữ liệu
 │   ├── check-mojibake.mjs
 │   ├── fix-mojibake.mjs
@@ -96,7 +101,6 @@ sutie_reader/
 ├── AGENTS.md                   # Quy tắc bắt buộc cho AI Coding Assistant
 ├── components.json             # Cấu hình shadcn (`base-vega`, `rsc: true`, lucide icons)
 ├── next.config.ts              # Cấu hình Next.js 16 (images, serverActions 5mb, CSP & security headers)
-├── oauth2_instructions.md      # Hướng dẫn cấu hình Google Drive OAuth 2.0
 ├── package.json                # Dependencies & npm scripts (Next 16.4.6, React 19.2.3)
 └── vercel.json                 # Cấu hình triển khai Vercel
 ```

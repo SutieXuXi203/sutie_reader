@@ -89,7 +89,7 @@ npm install
 * Lấy **Client ID** và **Client Secret**.
 * Dùng [Google OAuth Playground](https://developers.google.com/oauthplayground/) với scope `https://www.googleapis.com/auth/drive` để lấy mã **Refresh Token**.
 * Tạo một thư mục trên Google Drive để lưu ảnh và lấy ID thư mục từ đường link URL (`folders/<FOLDER_ID>`).
-*(Xem hướng dẫn chi tiết từng bước tại tệp [oauth2_instructions.md](oauth2_instructions.md))*
+*(Xem hướng dẫn chi tiết từng bước tại tệp [docs/oauth2_instructions.md](docs/oauth2_instructions.md))*
 
 #### 4. Cloudflare Worker
 Mã nguồn Worker nằm tại thư mục `cloudflare-worker/`:

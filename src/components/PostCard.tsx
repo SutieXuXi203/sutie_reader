@@ -1,6 +1,6 @@
 'use client';
-import { AnimatedTrash, AnimatedEdit, AnimatedUser, AnimatedLanguages, AnimatedShare, AnimateIcon } from '@/components/animate-ui/icons/AnimateIcon';
-import { CalendarDays, ShieldAlert, Eye, RefreshCw, BookOpen, Globe, Lock, Clock, CheckCircle2 } from 'lucide-react';
+import { AnimatedTrash, AnimatedEdit, AnimatedShare } from '@/components/animate-ui/icons/AnimateIcon';
+import { CalendarDays, ShieldAlert, Eye, RefreshCw, BookOpen, Globe, Languages, Lock, Clock, CheckCircle2, User, type LucideIcon } from 'lucide-react';
 import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { HoverCard } from 'radix-ui';
 import Image from 'next/image';
@@ -20,6 +20,40 @@ import { motion, AnimatePresence } from 'motion/react';
 
 const APPLE_EASE = [0.16, 1, 0.3, 1] as const;
 const TACTILE_SPRING = { type: 'spring' as const, stiffness: 420, damping: 32 };
+
+// Tạo formatter một lần: `toLocaleDateString` dựng lại Intl.DateTimeFormat cho từng thẻ ở mỗi lần đổi trang
+const CREATED_AT_FORMATTER = new Intl.DateTimeFormat('vi-VN', {
+  timeZone: 'Asia/Ho_Chi_Minh',
+  hour: '2-digit',
+  minute: '2-digit',
+  year: 'numeric',
+  month: 'short',
+  day: 'numeric',
+});
+const COMPACT_CREATED_AT_FORMATTER = new Intl.DateTimeFormat('vi-VN', {
+  timeZone: 'Asia/Ho_Chi_Minh',
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+});
+
+function formatCreatedAt(value: string, compact: boolean): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return 'Invalid Date';
+  return (compact ? COMPACT_CREATED_AT_FORMATTER : CREATED_AT_FORMATTER).format(date);
+}
+
+/**
+ * Icon thông tin nằm dưới lớp link phủ toàn thẻ nên không bao giờ nhận hover/chạm:
+ * dùng SVG tĩnh thay cho AnimateIcon để mỗi thẻ bớt 3 phần tử motion kèm bộ lắng nghe cử chỉ.
+ */
+function MetaIcon({ icon: Icon, className }: { icon: LucideIcon; className?: string }) {
+  return (
+    <div className={cn('inline-flex items-center justify-center shrink-0 select-none', className)}>
+      <Icon className="w-full h-full" />
+    </div>
+  );
+}
 
 const THUMBNAIL_BADGE_CONFIG: Record<
   ThumbnailLeftBadge['kind'],
@@ -78,8 +112,10 @@ interface PostCardProps {
   availableTags?: string[];
   compact?: boolean;
   priority?: boolean;
+  /** Chưa tải ảnh bìa (khung giữ nguyên tỉ lệ), dùng khi thẻ còn nằm dưới màn hình chờ. */
+  deferCover?: boolean;
 }
-export const PostCard = React.memo(function PostCard({ post, onDelete, onUpdate, availableTags = [], compact = false, priority = false }: PostCardProps) {
+export const PostCard = React.memo(function PostCard({ post, onDelete, onUpdate, availableTags = [], compact = false, priority = false, deferCover = false }: PostCardProps) {
   const router = useRouter();
   const [isDeleting, setIsDeleting] = useState(false);
   const [isEditOpen, setIsEditOpen] = useState(false);
@@ -284,24 +320,7 @@ export const PostCard = React.memo(function PostCard({ post, onDelete, onUpdate,
     }
   };
 
-  const formattedCreatedAt = useMemo(() => {
-    return new Date(post.createdAt).toLocaleDateString('vi-VN', {
-      timeZone: 'Asia/Ho_Chi_Minh',
-      hour: '2-digit',
-      minute: '2-digit',
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-    });
-  }, [post.createdAt]);
-  const formattedCompactCreatedAt = useMemo(() => (
-    new Date(post.createdAt).toLocaleDateString('vi-VN', {
-      timeZone: 'Asia/Ho_Chi_Minh',
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-    })
-  ), [post.createdAt]);
+  const createdAtLabel = useMemo(() => formatCreatedAt(post.createdAt, compact), [post.createdAt, compact]);
   const normalizedTags = useMemo(
     () => (post.tags || []).map(t => t.trim()).filter(Boolean),
     [post.tags]
@@ -372,7 +391,7 @@ export const PostCard = React.memo(function PostCard({ post, onDelete, onUpdate,
                   <span>{isRetrying ? 'Đang tải…' : 'Tải lại bìa'}</span>
                 </motion.button>
               </div>
-            ) : (
+            ) : deferCover ? null : (
               (() => {
                 const scrambleMeta = parseScrambleParams(thumbSrc);
                 if (scrambleMeta.isScrambled) {
@@ -586,7 +605,7 @@ export const PostCard = React.memo(function PostCard({ post, onDelete, onUpdate,
               )}
               title={`Tác giả: ${post.author}`}
             >
-              <AnimatedUser className={cn("shrink-0", compact ? "w-3.5 h-3.5" : "w-4 h-4")} />
+              <MetaIcon icon={User} className={cn("shrink-0", compact ? "w-3.5 h-3.5" : "w-4 h-4")} />
               <span className={cn("truncate min-w-0 flex-1", compact ? "text-[11px] sm:text-xs" : "text-sm")}>
                 {post.author}
               </span>
@@ -599,7 +618,8 @@ export const PostCard = React.memo(function PostCard({ post, onDelete, onUpdate,
               )}
               title={distinctTranslators.length > 0 ? `Dịch giả: ${distinctTranslators.join(', ')}` : 'Chưa có dịch giả'}
             >
-              <AnimatedLanguages
+              <MetaIcon
+                icon={Languages}
                 className={cn(
                   "shrink-0",
                   distinctTranslators.length > 0 ? "text-primary/90" : "text-muted-foreground/70",
@@ -641,8 +661,8 @@ export const PostCard = React.memo(function PostCard({ post, onDelete, onUpdate,
           <div className={cn("flex items-center justify-between border-t border-border mt-auto w-full min-w-0", compact ? "pt-1.5 text-[9.5px] sm:text-[10.5px] gap-x-1 gap-y-1 flex-wrap sm:flex-nowrap" : "pt-3.5 text-[12px] sm:text-[13px] flex-nowrap")}>
             <div className="flex items-center text-muted-foreground font-medium shrink min-w-0">
               <span className={cn("flex items-center whitespace-nowrap", compact ? "gap-1" : "gap-1.5")}>
-                <AnimateIcon icon={CalendarDays} animation="scale" className={cn("shrink-0", compact ? "w-2.5 h-2.5 sm:w-3 sm:h-3" : "w-3.5 h-3.5")} />
-                <span className="tabular-nums tracking-tight">{compact ? formattedCompactCreatedAt : formattedCreatedAt}</span>
+                <MetaIcon icon={CalendarDays} className={cn("shrink-0", compact ? "w-2.5 h-2.5 sm:w-3 sm:h-3" : "w-3.5 h-3.5")} />
+                <span className="tabular-nums tracking-tight">{createdAtLabel}</span>
               </span>
             </div>
             <div className={cn("flex items-center shrink-0 ml-auto relative z-10", compact ? "gap-0.5" : "gap-1")}>

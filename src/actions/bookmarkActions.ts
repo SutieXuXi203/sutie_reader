@@ -1,6 +1,7 @@
 'use server';
 
 import { ObjectId } from 'mongodb';
+import { getPostBookmark } from '@/lib/bookmarks';
 import { connectDB } from '@/lib/db';
 import { Bookmark } from '@/models/Bookmark';
 import { Post } from '@/models/Post';
@@ -118,22 +119,7 @@ export async function getBookmarkAction(postId: string) {
       return null;
     }
 
-    const bookmark = await Bookmark.findOne({
-      userId: user.id,
-      postId,
-    }).lean();
-
-    if (!bookmark) {
-      return null;
-    }
-
-    return {
-      _id: String(bookmark._id),
-      postId: String(bookmark.postId),
-      chapterIndex: typeof bookmark.chapterIndex === 'number' ? bookmark.chapterIndex : 0,
-      currentPage: bookmark.currentPage,
-      totalPages: bookmark.totalPages,
-    };
+    return await getPostBookmark(user.id, postId);
   } catch (error) {
     console.error('Error getting bookmark via Server Action:', error);
     void logApiError({

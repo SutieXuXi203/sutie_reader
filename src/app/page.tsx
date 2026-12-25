@@ -3,6 +3,7 @@ import { connectDB } from '@/lib/db';
 import { Tag } from '@/models/Tag';
 import { getCurrentUser, type AuthUser } from '@/lib/server-auth';
 import { getApiCache, setApiCache } from '@/lib/api-cache';
+import { getReadingBookmarks, type ReadingBookmark } from '@/lib/bookmarks';
 import { getSharedPostsList, type CatalogPostItem } from '@/lib/postsCatalog';
 import { signImageUrls } from '@/lib/image-signing';
 import { pickAccessibleCoverImage, type ImageOwnerPost } from '@/lib/imageAccess';
@@ -55,6 +56,20 @@ async function getCachedTags(): Promise<TagLean[]> {
   return tags;
 }
 
+/**
+ * "Đang đọc dở" được render ngay từ server để không đẩy danh sách truyện xuống sau khi trang đã hiện (CLS).
+ * Lỗi truy vấn trả `undefined`: client tự gọi lại `GET /api/bookmarks`, trang chủ vẫn mở bình thường.
+ */
+async function getInitialBookmarks(user: AuthUser | null): Promise<ReadingBookmark[] | undefined> {
+  if (!user) return undefined;
+  try {
+    return await getReadingBookmarks(user);
+  } catch (error) {
+    console.error('Error loading initial bookmarks:', error);
+    return undefined;
+  }
+}
+
 async function getInitialCatalog(user: AuthUser | null): Promise<{
   initialPosts: InitialPost[];
   initialTags: InitialTag[];
@@ -104,7 +119,7 @@ async function getInitialCatalog(user: AuthUser | null): Promise<{
 
 export default async function HomePage() {
   const user = await getCurrentUser();
-  const catalog = await getInitialCatalog(user);
+  const [catalog, initialBookmarks] = await Promise.all([getInitialCatalog(user), getInitialBookmarks(user)]);
 
-  return <HomeClient {...catalog} />;
+  return <HomeClient {...catalog} initialBookmarks={initialBookmarks} />;
 }

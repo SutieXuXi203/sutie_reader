@@ -81,7 +81,7 @@
 ### III. Performance Issues
 
 #### 1. `SitePreloader` chặn hiển thị ban đầu, chiếm LCP và nhúng `SakugaProgressBar` vào root bundle
-- **Vị trí:** [src/app/layout.tsx](src/app/layout.tsx), [src/components/SitePreloader.tsx](src/components/SitePreloader.tsx), [src/components/SakugaProgressBar.tsx](src/components/SakugaProgressBar.tsx) (`779` dòng, `32.6 KB` source), [src/app/HomeClient.tsx](src/app/HomeClient.tsx)
+- **Vị trí:** [src/app/layout.tsx](../src/app/layout.tsx), [src/components/SitePreloader.tsx](../src/components/SitePreloader.tsx), [src/components/SakugaProgressBar.tsx](../src/components/SakugaProgressBar.tsx) (`779` dòng, `32.6 KB` source), [src/app/HomeClient.tsx](../src/app/HomeClient.tsx)
 - **Nguyên nhân:** `SitePreloader` được import tĩnh trong `RootLayout`, khởi tạo `isMounted = true` ngay cả khi đã có `sessionStorage['lubu:preloader-seen']` (chỉ ẩn sau hydration trong `useEffect` + `rAF`), khóa cuộn `document.body.style.overflow = 'hidden'`, ép `minDuration = 1200ms` và chờ `window.load` + `document.fonts.ready` + `!isAuthLoading` + canvas `SakugaProgressBar` hoàn tất (+ tối đa `2000ms` safety). Ở `HomeClient.tsx`, `AuthDialog` còn bị chặn mở đến khi `isPreloading === false`.
 - **Mức độ ảnh hưởng:** **Nghiêm trọng (P0)** — ảnh hưởng trực tiếp LCP, Speed Index, TBT và trải nghiệm tải đầu/tải lại trên mọi trang.
 - **Bằng chứng đo lường:**
@@ -93,7 +93,7 @@
   - Dynamic import (`next/dynamic`) cho `SakugaProgressBar` và loại bỏ `minDuration = 1200ms` cứng + vòng `setInterval(45ms)`; bỏ `new window.Image()` trùng URL với `<Image priority>`.
 
 #### 2. `GravityStarsBackground` chạy Canvas 2D + `ctx.shadowBlur` liên tục 60fps trên mọi trang
-- **Vị trí:** [src/app/layout.tsx](src/app/layout.tsx), [src/components/animate-ui/backgrounds/gravity-stars.tsx](src/components/animate-ui/backgrounds/gravity-stars.tsx)
+- **Vị trí:** [src/app/layout.tsx](../src/app/layout.tsx), [src/components/animate-ui/backgrounds/gravity-stars.tsx](../src/components/animate-ui/backgrounds/gravity-stars.tsx)
 - **Nguyên nhân:** Mount cố định toàn màn hình trên mọi route (kể cả trình đọc truyện `/posts/[id]`, `/admin`, `/unlock`, `/contact`, `/donate`). Vòng `requestAnimationFrame` vẽ `70` ngôi sao mỗi frame trên canvas `dpr <= 2` và đặt `ctx.shadowBlur = glowIntensity * (p.glowMultiplier || 1) * 2` (tới `16–48px` Gaussian blur phần mềm cho từng ngôi sao). Ngoài ra listener `pointermove` toàn `window` gọi `canvas.getBoundingClientRect()` trên mỗi sự kiện di chuột.
 - **Mức độ ảnh hưởng:** **Nghiêm trọng (P0)** — làm nóng máy, tốn pin, tăng Main-Thread/GPU work trên Mobile và cạnh tranh compositor khi cuộn truyện hoặc kết hợp với `17` vị trí `backdrop-blur`.
 - **Bằng chứng đo lường:**
@@ -104,7 +104,7 @@
   - Cache `rect` của canvas theo `ResizeObserver` thay vì gọi `getBoundingClientRect()` trong `pointermove`.
 
 #### 3. Root JS bundle nặng & chi phí hydration/evaluation cao trên Mobile
-- **Vị trí:** `0k64y177pawmq.js`, `3kxyayonbsdnp.js`, `3q8kq3ytkr1m4.js`, [src/app/layout.tsx](src/app/layout.tsx)
+- **Vị trí:** `0k64y177pawmq.js`, `3kxyayonbsdnp.js`, `3q8kq3ytkr1m4.js`, [src/app/layout.tsx](../src/app/layout.tsx)
 - **Nguyên nhân:** `RootLayout` nạp trực tiếp `motion`, `SitePreloader`, `SakugaProgressBar`, `GravityStarsBackground`, `UploadProgressProvider` (chỉ admin mới dùng upload), `GooeyToastProvider` (import tĩnh `motion`), `SiteNav` (import `AnimatedMenu` từ `@animate-ui/react` + nhiều icon `motion`). Build `.next/static` có tổng **`2,127.8 KB` JS** và **`214.1 KB` CSS** (`1kq2ovv3n-gic.css` = `206.4 KB` raw).
 - **Mức độ ảnh hưởng:** **Nghiêm trọng (P0)** — nguyên nhân chính khiến TBT Mobile lên tới `440–840 ms` và Score Mobile tụt về `67–71`.
 - **Bằng chứng đo lường:**
@@ -118,7 +118,7 @@
   - Kiểm tra `browserslist` để tránh biên dịch polyfill thừa (`14.2 KB`).
 
 #### 4. `/logo.png` (`292.9 KB`) bị tải trên mọi trang nhưng không hiển thị
-- **Vị trí:** [public/logo.png](public/logo.png) (`299,425 B`), khai báo tại [src/app/layout.tsx](src/app/layout.tsx) (`icons.icon`, `icons.apple`).
+- **Vị trí:** [public/logo.png](../public/logo.png) (`299,425 B`), khai báo tại [src/app/layout.tsx](../src/app/layout.tsx) (`icons.icon`, `icons.apple`).
 - **Nguyên nhân:** Trình duyệt tự động tải `<link rel="icon" type="image/png" href="/logo.png">` và `apple-touch-icon` dung lượng gốc `292.9 KB` trên **tất cả các trang**, dù UI hiển thị logo bằng text font `UTM Cookies`.
 - **Mức độ ảnh hưởng:** **Nghiêm trọng (P0)** — lãng phí gần `293 KB` băng thông trên mọi lượt tải trang đầu (không có browser cache dài hạn).
 - **Bằng chứng đo lường:** Lighthouse `network-requests` ghi nhận `/logo.png` (`Other`, `292.7–293.3 KB`) là tài nguyên **lớn nhất** trên cả `/`, `/donate`, `/contact`, `/unlock` (chiếm **29–31%** tổng dung lượng mỗi trang).
@@ -135,7 +135,7 @@
 - **Giải pháp đề xuất:** Chuyển Vercel Function Region sang **`sin1` (Singapore)** hoặc **`hkg1` (Hong Kong)** (gần Việt Nam và gần cluster MongoDB/Redis châu Á nếu đặt cùng vùng).
 
 #### 6. Toàn bộ route bị ép Dynamic (`no-store`) & mất hoàn toàn Back/Forward Cache (`bfcache`)
-- **Vị trí:** [src/app/layout.tsx](src/app/layout.tsx) (`await getCurrentUser()` gọi `cookies()`).
+- **Vị trí:** [src/app/layout.tsx](../src/app/layout.tsx) (`await getCurrentUser()` gọi `cookies()`).
 - **Nguyên nhân:** Việc gọi `getCurrentUser()` ở `RootLayout` khiến cả `/contact`, `/unlock`, `/donate` không thể prerender tĩnh hay cache CDN, trả `Cache-Control: private, no-cache, no-store, max-age=0, must-revalidate`.
 - **Mức độ ảnh hưởng:** **Cao (P1)** — làm mất bfcache khi người dùng nhấn Back/Forward và tăng tải serverless không cần thiết.
 - **Bằng chứng đo lường:**
@@ -144,14 +144,14 @@
 - **Giải pháp đề xuất:** Cân nhắc tách route public (`/contact`, `/donate`, `/unlock`) sang layout riêng không gọi `cookies()` ở server (hydrate auth phía client hoặc route group `(public)` / `(app)`), giữ SSR auth cho `/`, `/admin`, `/products`, `/posts/[id]`.
 
 #### 7. Tài nguyên tĩnh trong `public/` thiếu Browser Caching dài hạn (`max-age=0`)
-- **Vị trí:** [next.config.ts](next.config.ts) (`headers()` chỉ gán security headers, không gán `Cache-Control` cho `public/fonts/`, `public/images_welcome/`, `public/bubblechat_images/`, `public/donate/`).
+- **Vị trí:** [next.config.ts](../next.config.ts) (`headers()` chỉ gán security headers, không gán `Cache-Control` cho `public/fonts/`, `public/images_welcome/`, `public/bubblechat_images/`, `public/donate/`).
 - **Nguyên nhân:** Vercel trả mặc định `Cache-Control: public, max-age=0, must-revalidate` cho file tĩnh không hash trong `public/`.
 - **Mức độ ảnh hưởng:** **Cao (P1)** — mọi lần quay lại trang vẫn phải revalidate `logo.png`, `UTM-Cookies.ttf`, `bubble_chat.webp`, `sticker_*.webp`.
 - **Bằng chứng đo lường:** `curl -I` trả `Cache-Control: public, max-age=0, must-revalidate` cho `/logo.png`, `/fonts/UTM-Cookies.ttf`, `/bubblechat_images/bubble_chat.webp`.
 - **Giải pháp đề xuất:** Cấu hình `Cache-Control: public, max-age=31536000, immutable` cho `/fonts/(.*)` (và `max-age=86400, stale-while-revalidate=604800` hoặc versioned filename cho ảnh tĩnh trong `public/`).
 
 #### 8. `public/` chứa `7.34 MB` tài nguyên thừa (`33/47` file) & `3` dependency không dùng trong `package.json`
-- **Vị trí:** `public/`, [package.json](package.json)
+- **Vị trí:** `public/`, [package.json](../package.json)
 - **Nguyên nhân:** Quá trình thử nghiệm UI để lại nhiều ảnh PNG/OTF gốc không còn tham chiếu (`0` kết quả grep trong `src/` và `public/sw.js`).
 - **Mức độ ảnh hưởng:** **Trung bình – Cao (P1)** — phình repo, thời gian deploy/CDN sync chậm, dễ gây nhầm lẫn bảo trì.
 - **Bằng chứng đo lường:**
@@ -161,11 +161,11 @@
     - 9 file font `.otf` trong `public/fonts/` (~`1,794 KB` — đã dùng 3 file `.woff2` ~`162 KB`)
     - `images_welcome/sticker_vuive.png` (`151.8 KB`), `sticker_vuivehanhphuc.png` (`144.3 KB`) — đã có `.webp`
     - `cat_foot*.png`, `sfx_*.png`, `shard_*.png`, `wave_*.png`, `impact_wave_*.png`, `icon_meta.png`, `file.svg`, `globe.svg`, `window.svg`.
-  - `package.json` có **`framer-motion`**, **`gsap`**, **`goey-toast`** với **`0` import** trên toàn `src/`, `scripts/`, `tests/` *(Lưu ý: `bcrypt` và `bcryptjs` đều được dùng hợp lệ qua dynamic `import()` trong [src/lib/password.ts](src/lib/password.ts))*.
+  - `package.json` có **`framer-motion`**, **`gsap`**, **`goey-toast`** với **`0` import** trên toàn `src/`, `scripts/`, `tests/` *(Lưu ý: `bcrypt` và `bcryptjs` đều được dùng hợp lệ qua dynamic `import()` trong [src/lib/password.ts](../src/lib/password.ts))*.
 - **Giải pháp đề xuất:** Gỡ 3 dependency thừa khỏi `package.json` và rà soát/dọn 33 file không tham chiếu trong `public/` (kiểm tra trước xem có link ngoài nào trỏ vào `icon_meta.png`/`dragon.png` không).
 
 #### 9. Luồng ảnh DRM (`/api/image/[id]`) + `ReaderImage`/`ScrambledCanvas` có điểm nghẽn CPU, CLS & rò rỉ nhỏ
-- **Vị trí:** [src/app/api/image/[id]/route.ts](src/app/api/image/[id]/route.ts), [src/components/ReaderImage.tsx](src/components/ReaderImage.tsx), [src/components/ScrambledCanvas.tsx](src/components/ScrambledCanvas.tsx), [public/sw.js](public/sw.js)
+- **Vị trí:** [src/app/api/image/[id]/route.ts](../src/app/api/image/[id]/route.ts), [src/components/ReaderImage.tsx](../src/components/ReaderImage.tsx), [src/components/ScrambledCanvas.tsx](../src/components/ScrambledCanvas.tsx), [public/sw.js](../public/sw.js)
 - **Nguyên nhân:**
   - Server giải mã + xáo trộn + mã hóa lại WebP bằng `sharp` trên mỗi cache miss (RAM cache mất khi cold start / scale instance), sau đó trả `private, max-age=60, must-revalidate`. Khi Cloudflare Worker lỗi/timeout phải fallback Drive trực tiếp (`5.5–7.4 s`).
   - `ReaderImage` và `ScrambledCanvas` render **chồng 2 lớp skeleton** đều gắn `backdrop-blur-xs animate-pulse` + `animate-bounce` trên mỗi trang chưa tải.
@@ -181,7 +181,7 @@
   - Theo dõi & sửa dứt điểm `GOOGLE_CLIENT_SECRET`/ổn định Cloudflare Worker để không rơi vào fallback `5.5–7.4 s`.
 
 #### 10. Trùng truy vấn MongoDB ở `posts/[id]`, tải toàn bộ danh sách ở `/api/posts`, và font `UTM-Cookies.ttf`
-- **Vị trí:** [src/app/posts/[id]/page.tsx](src/app/posts/[id]/page.tsx), [src/lib/postsCatalog.ts](src/lib/postsCatalog.ts), [src/app/globals.css](src/app/globals.css), [src/app/layout.tsx](src/app/layout.tsx)
+- **Vị trí:** [src/app/posts/[id]/page.tsx](../src/app/posts/[id]/page.tsx), [src/lib/postsCatalog.ts](../src/lib/postsCatalog.ts), [src/app/globals.css](../src/app/globals.css), [src/app/layout.tsx](../src/app/layout.tsx)
 - **Nguyên nhân:**
   - `posts/[id]/page.tsx` gọi `Post.findById(id)` **2 lần** (`generateMetadata` và `PostPage`, chưa bọc `React.cache()`); `PostPage` tải toàn bộ mảng `chapters[].images` của mọi chương chỉ để tính `length` của các chương chưa mở.
   - `getSharedPostsList()` trả toàn bộ collection bài viết (không phân trang server) cho cả SSR `/` lẫn `GET /api/posts`. Hiện `GET /api/posts` mất `1.8–6.9 s` (tùy cold/cache miss).

@@ -1,15 +1,9 @@
-'use client';
-
-import { motion } from 'motion/react';
-
+/**
+ * Hiệu ứng chuyển trang chạy bằng CSS. Không dùng motion `initial={{ opacity: 0 }}` ở đây: HTML từ server
+ * sẽ ở trạng thái vô hình cho tới khi JS tải xong, khiến mọi trang trống nhiều giây trên mạng chậm.
+ */
 export default function Template({ children }: { children: React.ReactNode }) {
     return (
-        <motion.div
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-        >
-            {children}
-        </motion.div>
+        <div className="enter-up enter-up-8">{children}</div>
     );
 }

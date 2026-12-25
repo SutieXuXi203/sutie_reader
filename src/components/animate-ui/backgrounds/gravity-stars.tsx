@@ -10,6 +10,13 @@ import {
 import { usePageVisible } from '@animate-ui/react/utils/use-page-visible';
 import { cn } from '@/lib/utils';
 
+const STEP_MS = 1000 / 60;
+/**
+ * Trên màn hình nhỏ / cảm ứng, sao chỉ trôi khoảng 15px mỗi giây nên vẽ lại 30 lần/giây là đủ mượt.
+ * Mỗi lần vẽ gộp đủ số bước vật lý của 60Hz nên tốc độ trôi không đổi, còn luồng chính bớt một nửa số khung hình.
+ */
+const COMPACT_FRAME_MS = 1000 / 30;
+
 type MouseGravity = 'attract' | 'repel';
 type GlowAnimation = 'instant' | 'ease' | 'spring';
 type StarsInteractionType = 'bounce' | 'merge';
@@ -115,6 +122,8 @@ function GravityStarsBackgroundContent({
     let glowSprite: HTMLCanvasElement | null = null;
     let running = false;
     let frameId = 0;
+    let timerId = 0;
+    let lastFrameAt = 0;
 
     // Tạo sprite hào quang một lần khi đổi màu để tránh ctx.shadowBlur phần mềm mỗi khung hình
     const buildGlowSprite = (cssColor: string) => {
@@ -397,20 +406,40 @@ function GravityStarsBackgroundContent({
       }
     };
 
-    const tick = () => {
-      update();
+    const tick = (now: number) => {
+      if (isCompact) {
+        const elapsed = lastFrameAt ? now - lastFrameAt : STEP_MS;
+        const steps = Math.min(6, Math.max(1, Math.round(elapsed / STEP_MS)));
+        for (let i = 0; i < steps; i++) update();
+      } else {
+        update();
+      }
+      lastFrameAt = now;
       draw();
-      frameId = requestAnimationFrame(tick);
+      scheduleNext();
+    };
+
+    const scheduleNext = () => {
+      if (!isCompact) {
+        frameId = requestAnimationFrame(tick);
+        return;
+      }
+      // Hẹn sớm hơn nửa khung 60Hz để requestAnimationFrame rơi đúng vào nhịp ~33ms
+      timerId = window.setTimeout(() => {
+        frameId = requestAnimationFrame(tick);
+      }, COMPACT_FRAME_MS - STEP_MS / 2);
     };
 
     const start = () => {
       if (running) return;
       running = true;
+      lastFrameAt = 0;
       frameId = requestAnimationFrame(tick);
     };
 
     const stop = () => {
       running = false;
+      window.clearTimeout(timerId);
       cancelAnimationFrame(frameId);
     };
 

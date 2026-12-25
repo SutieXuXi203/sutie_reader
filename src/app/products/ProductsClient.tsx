@@ -67,6 +67,8 @@ export default function ProductsClient() {
     const savedPage = useSyncExternalStore(subscribeNoop, readSavedProductsPage, () => 1);
     const [pageOverride, setPageOverride] = useState<number | null>(null);
     const currentPage = pageOverride ?? savedPage;
+    // Nút phân trang phản hồi ngay, 12 thẻ mới được dựng ở lượt render ưu tiên thấp để không giữ luồng chính
+    const deferredPage = useDeferredValue(currentPage);
 
     const setCurrentPage = useCallback((page: number | ((prev: number) => number)) => {
         setPageOverride(prev => {
@@ -92,7 +94,7 @@ export default function ProductsClient() {
                 window.scrollTo(0, 0);
             }
         }
-    }, [currentPage]);
+    }, [deferredPage]);
 
     const itemsPerPage = 12;
     const [isSearchComposing, setIsSearchComposing] = useState(false);
@@ -227,9 +229,10 @@ export default function ProductsClient() {
 
     const totalPages = Math.ceil(filteredPosts.length / itemsPerPage);
     const clampedPage = Math.max(1, Math.min(currentPage, Math.max(1, totalPages)));
+    const listPage = Math.max(1, Math.min(deferredPage, Math.max(1, totalPages)));
     const paginatedPosts = filteredPosts.slice(
-        (clampedPage - 1) * itemsPerPage,
-        clampedPage * itemsPerPage
+        (listPage - 1) * itemsPerPage,
+        listPage * itemsPerPage
     );
 
     const availableTags = useMemo(() => {
@@ -373,16 +376,10 @@ export default function ProductsClient() {
                         <>
                             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-3 sm:gap-4 auto-rows-max content-start">
                                 {paginatedPosts.map((post, index) => (
-                                    <motion.div
+                                    <div
                                         key={post._id}
-                                        initial={{ opacity: 0, y: 10 }}
-                                        animate={{ opacity: 1, y: 0 }}
-                                        transition={{
-                                            duration: 0.24,
-                                            delay: Math.min(index, 8) * 0.03,
-                                            ease: APPLE_EASE,
-                                        }}
-                                        className="h-full"
+                                        className="enter-up enter-up-10 h-full"
+                                        style={{ animationDelay: `${Math.min(index, 8) * 30}ms` }}
                                     >
                                         <PostCard
                                             post={post}
@@ -392,7 +389,7 @@ export default function ProductsClient() {
                                             compact
                                             priority={index < 4}
                                         />
-                                    </motion.div>
+                                    </div>
                                 ))}
                             </div>
 

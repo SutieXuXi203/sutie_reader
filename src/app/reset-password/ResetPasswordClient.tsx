@@ -2,7 +2,6 @@
 
 import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
-import { motion } from 'motion/react';
 import {
   CheckCircle2,
   ExternalLink,
@@ -18,7 +17,6 @@ import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 
 const INTRO_URL = 'https://project-su.vercel.app/';
-const APPLE_EASE = [0.16, 1, 0.3, 1] as const;
 
 function getPasswordStrength(value: string): number {
   let score = 0;
@@ -120,11 +118,9 @@ export default function ResetPasswordClient({
       id="main-content"
       className="min-h-dvh flex items-center justify-center px-4 pt-20 pb-12 relative overflow-hidden"
     >
-      <motion.div
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.28, ease: APPLE_EASE }}
-        className="w-full max-w-md rounded-2xl border border-border/80 bg-card/85 backdrop-blur-md p-6 sm:p-8 shadow-xl"
+      <div
+        className="enter-up enter-up-12 w-full max-w-md rounded-2xl border border-border/80 bg-card/85 backdrop-blur-md p-6 sm:p-8 shadow-xl"
+        style={{ animationDuration: '280ms' }}
       >
         {!isValid ? (
           <div className="space-y-5 text-center">
@@ -368,7 +364,7 @@ export default function ResetPasswordClient({
             </a>
           </div>
         )}
-      </motion.div>
+      </div>
     </main>
   );
 }

@@ -107,6 +107,11 @@ export default async function RootLayout({
                     return origSetAttr.call(this, name, value);
                   };
                 }
+                try {
+                  if (sessionStorage.getItem('lubu:preloader-seen') === '1') {
+                    document.documentElement.setAttribute('data-preloader-seen', '');
+                  }
+                } catch (e) {}
               })();
             `,
           }}

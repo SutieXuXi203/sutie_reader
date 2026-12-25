@@ -109,11 +109,9 @@ function UnlockForm() {
       <div className="absolute -top-12 -right-12 w-[360px] sm:w-[440px] h-[360px] sm:h-[440px] bg-[radial-gradient(circle,rgb(59_130_246/0.12)_0%,transparent_68%)] pointer-events-none" aria-hidden="true" />
       <div className="absolute -bottom-16 -left-16 w-[420px] sm:w-[520px] h-[420px] sm:h-[520px] bg-[radial-gradient(circle,rgb(168_85_247/0.12)_0%,transparent_68%)] pointer-events-none" aria-hidden="true" />
 
-      <motion.div 
-        initial={{ opacity: 0, y: 15 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-        className="relative z-10 w-full max-w-md transform-gpu"
+      <div
+        className="enter-up enter-up-15 relative z-10 w-full max-w-md transform-gpu"
+        style={{ animationDuration: '400ms' }}
       >
         <div className="bg-card/70 backdrop-blur-xl border border-border rounded-3xl p-6 sm:p-8 md:p-10 shadow-2xl text-center">
           
@@ -221,7 +219,7 @@ function UnlockForm() {
           </div>
           
         </div>
-      </motion.div>
+      </div>
     </main>
   );
 }

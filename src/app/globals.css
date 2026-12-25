@@ -340,32 +340,41 @@ body {
   overscroll-behavior: contain;
 }
 
-.reveal {
-  opacity: 0;
-  transform: translateY(8px);
-  transition: opacity 0.4s ease-out,
-    transform 0.4s ease-out;
+/*
+ * Hiệu ứng vào trang chạy hoàn toàn bằng CSS: nội dung từ SSR hiện ngay khi trình duyệt vẽ,
+ * không nằm ở opacity 0 để chờ hydration như IntersectionObserver / motion `initial`.
+ * Bắt đầu từ 0.01, KHÔNG dùng 0 hay 0.001 (bản build làm tròn 0.001 thành 0): ở opacity 0 trình duyệt bỏ qua lần vẽ đầu,
+ * khiến FCP/LCP bị ghi muộn khoảng 0,5 giây trên máy chậm.
+ */
+@keyframes enter-up {
+  from { opacity: 0.01; transform: translateY(6px); }
+}
+@keyframes enter-up-8 {
+  from { opacity: 0.01; transform: translateY(8px); }
+}
+@keyframes enter-up-10 {
+  from { opacity: 0.01; transform: translateY(10px); }
+}
+@keyframes enter-up-12 {
+  from { opacity: 0.01; transform: translateY(12px); }
+}
+@keyframes enter-up-15 {
+  from { opacity: 0.01; transform: translateY(15px); }
 }
 
-.reveal.reveal-visible {
-  opacity: 1;
-  transform: translateY(0);
+/* Đổi độ trễ/thời lượng bằng `animationDelay`/`animationDuration` trực tiếp. KHÔNG dùng biến CSS theo từng phần tử:
+   biến được kế thừa xuống mọi phần tử con, làm mất bộ nhớ đệm style và đổi giao diện sáng/tối chậm hẳn. */
+.enter-up {
+  animation: enter-up 0.24s cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
+.enter-up-8 { animation-name: enter-up-8; }
+.enter-up-10 { animation-name: enter-up-10; }
+.enter-up-12 { animation-name: enter-up-12; }
+.enter-up-15 { animation-name: enter-up-15; }
 
-.reveal-delay-1 {
-  transition-delay: 0.08s;
-}
-
-.reveal-delay-2 {
-  transition-delay: 0.18s;
-}
-
-.reveal-delay-3 {
-  transition-delay: 0.28s;
-}
-
-.reveal-delay-4 {
-  transition-delay: 0.40s;
+.enter-up-section {
+  animation-duration: 0.4s;
+  animation-timing-function: ease-out;
 }
 
 /* Card hover animation strictly isolated to devices with pointer / hover capability */
@@ -504,7 +513,7 @@ body {
 
 @font-face {
   font-family: 'UTM Cookies';
-  src: url('/fonts/UTM-Cookies.ttf') format('truetype');
+  src: url('/fonts/UTM-Cookies.woff2') format('woff2');
   font-weight: normal;
   font-style: normal;
   font-display: swap;
@@ -558,6 +567,32 @@ body {
 
 .animate-bubble-bob {
   animation: bubble-bob 2.8s ease-in-out infinite;
+}
+
+/*
+ * Bong bóng chat của SitePreloader nảy lên bằng CSS nên chạy được trước khi JS tải xong.
+ * Các mốc được lấy mẫu từ lò xo gốc (stiffness 260, damping 18, mass 0.7).
+ */
+@keyframes bubble-pop {
+  0% { opacity: 0; transform: translateY(18px) scale(0.35); }
+  8.33% { opacity: 0.29; transform: translateY(12.7px) scale(0.541); }
+  16.67% { opacity: 0.72; transform: translateY(5.09px) scale(0.816); }
+  25% { opacity: 0.97; transform: translateY(0.52px) scale(0.981); }
+  33.33% { opacity: 1; transform: translateY(-1px) scale(1.036); }
+  41.67% { transform: translateY(-0.93px) scale(1.034); }
+  50% { transform: translateY(-0.46px) scale(1.017); }
+  58.33% { transform: translateY(-0.11px) scale(1.004); }
+  66.67% { transform: translateY(0.04px) scale(0.998); }
+  100% { opacity: 1; transform: none; }
+}
+
+.animate-bubble-pop {
+  animation: bubble-pop 0.6s linear 0.2s both;
+}
+
+/* Đã xem màn hình chờ trong phiên này (script trong layout.tsx đánh dấu trước lần vẽ đầu tiên) */
+[data-preloader-seen] .site-preloader {
+  display: none;
 }
 
 @keyframes fade-in {
@@ -993,6 +1028,7 @@ body {
   .animate-float-y-soft,
   .animate-float,
   .animate-bubble-bob,
+  .animate-bubble-pop,
   .animate-pulse,
   .animate-snap-break,
   .animate-mascot-bonk,
@@ -1017,9 +1053,8 @@ body {
     opacity: 0 !important;
   }
 
-  .reveal {
-    opacity: 1 !important;
-    transform: none !important;
+  .enter-up {
+    animation: none !important;
   }
 
   .animate-page-transition {

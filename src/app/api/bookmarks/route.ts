@@ -2,36 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAuthUser } from '@/lib/auth';
 import { connectDB } from '@/lib/db';
 import { Bookmark } from '@/models/Bookmark';
-import { signImageUrls } from '@/lib/image-signing';
-import { pickAccessibleCoverImage, type ImageOwnerPost } from '@/lib/imageAccess';
+import { getReadingBookmarks } from '@/lib/bookmarks';
 import { canViewPost, type PostContext, type ChapterContext } from '@/lib/permissions';
 import { logApiError } from '@/lib/telegramLogger';
-
-type BookmarkLean = {
-    _id: unknown;
-    postId: { toString: () => string } | string;
-    chapterIndex?: number;
-    currentPage: number;
-    totalPages: number;
-    updatedAt: unknown;
-};
-
-type PostLean = {
-    _id: { toString: () => string } | string;
-    title?: string;
-    coverImage?: string;
-    author?: string;
-    translator?: string;
-    tags?: string[];
-    accessType?: 'restricted' | 'public';
-    sharedWith?: Array<{ email: string; userId?: string }>;
-    chapters?: Array<{
-        chapterNumber?: number;
-        accessType?: 'inherit' | 'restricted' | 'public';
-        sharedWith?: Array<{ email?: string; userId?: string }>;
-        coverImage?: string | null;
-    }>;
-};
 
 export async function POST(request: NextRequest) {
     try {
@@ -112,72 +85,7 @@ export async function GET(request: NextRequest) {
         if (!user) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
-        await connectDB();
-        const bookmarks = (await Bookmark.find({ userId: user.id })
-            .sort({ updatedAt: -1 })
-            .lean()) as BookmarkLean[];
-        const { Post } = await import('@/models/Post');
-        const postIds = bookmarks.map((b) => b.postId);
-        const posts = postIds.length > 0
-            ? ((await Post.aggregate([
-                { $match: { _id: { $in: postIds } } },
-                {
-                    $project: {
-                        title: 1,
-                        author: 1,
-                        translator: 1,
-                        tags: 1,
-                        accessType: 1,
-                        sharedWith: 1,
-                        // Chỉ giữ trường kiểm tra quyền và ảnh đầu mỗi chương để chọn bìa hợp lệ (KHÔNG tải toàn bộ ảnh)
-                        chapters: {
-                            $map: {
-                                input: { $ifNull: ['$chapters', []] },
-                                as: 'c',
-                                in: {
-                                    chapterNumber: '$$c.chapterNumber',
-                                    accessType: '$$c.accessType',
-                                    sharedWith: '$$c.sharedWith',
-                                    coverImage: { $arrayElemAt: ['$$c.images', 0] },
-                                },
-                            },
-                        },
-                        coverImage: { $arrayElemAt: ['$images', 0] },
-                    },
-                },
-            ])) as PostLean[])
-            : [];
-        const postMap = new Map(posts.map((p) => [p._id.toString(), p]));
-        const result = bookmarks
-            .map((b) => {
-                const post = postMap.get(b.postId.toString());
-                if (!post) return null;
-                const decision = canViewPost(user, post as PostContext);
-                if (!decision.allowed) return null;
-                const coverImage = pickAccessibleCoverImage(post as unknown as ImageOwnerPost, user);
-                let coverImages = coverImage ? [coverImage] : [];
-                if (user) {
-                    coverImages = signImageUrls(coverImages, user.id, String(post._id));
-                }
-                return {
-                    _id: String(b._id),
-                    postId: b.postId.toString(),
-                    chapterIndex: b.chapterIndex ?? 0,
-                    currentPage: b.currentPage,
-                    totalPages: b.totalPages,
-                    updatedAt: b.updatedAt instanceof Date ? b.updatedAt.toISOString() : b.updatedAt,
-                    post: {
-                        _id: String(post._id),
-                        title: post.title,
-                        images: coverImages,
-                        author: post.author,
-                        translator: post.translator || '',
-                        tags: post.tags,
-                    },
-                };
-            })
-            .filter(Boolean);
-        return NextResponse.json(result);
+        return NextResponse.json(await getReadingBookmarks(user));
     } catch (error) {
         console.error('Error fetching bookmarks:', error);
         void logApiError({

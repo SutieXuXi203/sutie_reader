@@ -10,7 +10,6 @@ import { useAuth } from '@/providers/AuthContext';
 import { notify } from '@/lib/notify';
 import { TypewriterPlaceholder } from '@/components/TypewriterPlaceholder';
 
-const APPLE_EASE = [0.16, 1, 0.3, 1] as const;
 const APPLE_SPRING = { type: 'spring' as const, stiffness: 420, damping: 32 };
 
 export default function ContactPage() {
@@ -60,11 +59,9 @@ export default function ContactPage() {
 
       <main id="main-content" className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full flex-1 flex flex-col items-center">
         <div className="max-w-2xl w-full mt-4">
-          <motion.div
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.22, ease: APPLE_EASE }}
-            className="mb-8"
+          <div
+            className="enter-up mb-8"
+            style={{ animationDuration: '220ms' }}
           >
             <motion.div whileTap={{ scale: 0.97 }} transition={APPLE_SPRING} className="inline-block">
               <Link
@@ -78,20 +75,16 @@ export default function ContactPage() {
                 Về trang chủ
               </Link>
             </motion.div>
-          </motion.div>
+          </div>
 
           {/* Contact Form Section Stretched */}
-          <motion.section
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.26, delay: 0.04, ease: APPLE_EASE }}
-            className="border border-border bg-card/50 backdrop-blur-md rounded-[8px] p-6 md:p-8 shadow-sm"
+          <section
+            className="enter-up enter-up-12 border border-border bg-card/50 backdrop-blur-md rounded-[8px] p-6 md:p-8 shadow-sm"
+            style={{ animationDuration: '260ms', animationDelay: '40ms' }}
           >
-            <motion.div
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.22, delay: 0.08, ease: APPLE_EASE }}
-              className="text-center mb-6"
+            <div
+              className="enter-up enter-up-8 text-center mb-6"
+              style={{ animationDuration: '220ms', animationDelay: '80ms' }}
             >
               <p className="text-[10px] font-bold uppercase tracking-wider text-primary mb-1.5 flex items-center justify-center gap-1.5">
                 <Mail className="w-3.5 h-3.5" />
@@ -101,14 +94,12 @@ export default function ContactPage() {
               <p className="text-xs text-muted-foreground max-w-sm mx-auto leading-relaxed">
                 Bạn muốn góp ý, báo lỗi hay cần hỗ trợ? Nếu gặp lỗi khi đọc, hãy ghi rõ tên truyện, chương và số trang.
               </p>
-            </motion.div>
+            </div>
             
             <form onSubmit={handleContactSubmit} className="space-y-4">
-              <motion.div
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.22, delay: 0.12, ease: APPLE_EASE }}
-                className="grid grid-cols-1 sm:grid-cols-2 gap-4"
+              <div
+                className="enter-up enter-up-8 grid grid-cols-1 sm:grid-cols-2 gap-4"
+                style={{ animationDuration: '220ms', animationDelay: '120ms' }}
               >
                 <div>
                   <label htmlFor="contact-name" className="block text-[10px] font-bold uppercase text-foreground mb-1">Họ và tên</label>
@@ -160,11 +151,10 @@ export default function ContactPage() {
                     />
                   )}
                 </div>
-              </motion.div>
-              <motion.div
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.22, delay: 0.16, ease: APPLE_EASE }}
+              </div>
+              <div
+                className="enter-up enter-up-8"
+                style={{ animationDuration: '220ms', animationDelay: '160ms' }}
               >
                 <label htmlFor="contact-message" className="block text-[10px] font-bold uppercase text-foreground mb-1">Tin nhắn</label>
                 <div className="relative">
@@ -191,11 +181,10 @@ export default function ContactPage() {
                     ]}
                   />
                 </div>
-              </motion.div>
+              </div>
               <motion.div
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.22, delay: 0.2, ease: APPLE_EASE }}
+                className="enter-up"
+                style={{ animationDuration: '220ms', animationDelay: '200ms' }}
                 whileTap={isSending ? undefined : { scale: 0.985 }}
               >
                 <Button type="submit" disabled={isSending} className="w-full h-9 rounded-[8px] bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-bold disabled:opacity-50 transition-colors">
@@ -203,7 +192,7 @@ export default function ContactPage() {
                 </Button>
               </motion.div>
             </form>
-          </motion.section>
+          </section>
         </div>
       </main>
 

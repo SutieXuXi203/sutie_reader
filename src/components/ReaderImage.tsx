@@ -5,17 +5,24 @@ import Image from 'next/image';
 import { RefreshCw, AlertCircle, Image as ImageIcon } from 'lucide-react';
 import { extractDriveImageId, ensureScrambledImageUrl } from '@/lib/utils';
 import { parseScrambleParams } from '@/lib/scramble';
-import { ScrambledCanvas } from './ScrambledCanvas';
+import { ScrambledCanvas, type PageSize } from './ScrambledCanvas';
 
 interface ReaderImageProps {
   src: string;
   alt: string;
   idx: number;
   priority?: boolean;
+  /** Chưa tải ảnh (vẫn giữ khung chờ) để nhường băng thông cho trang người đọc đang chờ. */
+  hold?: boolean;
+  /** Trang người đọc đang chờ: tải với độ ưu tiên cao hơn các trang tải trước. */
+  lead?: boolean;
   className?: string;
+  /** Kích thước dự kiến, dùng để giữ chỗ đúng tỉ lệ trước khi ảnh tải xong. */
   width?: number;
   height?: number;
   onLoad?: () => void;
+  /** Gọi khi lượt tải kết thúc: có `size` nếu thành công, không có nếu lỗi. */
+  onSettled?: (size?: PageSize) => void;
 }
 
 export const ReaderImage = React.memo(function ReaderImage({
@@ -23,10 +30,13 @@ export const ReaderImage = React.memo(function ReaderImage({
   alt,
   idx,
   priority = false,
+  hold = false,
+  lead = false,
   className = 'w-full h-auto block select-none',
   width = 1200,
   height = 1800,
   onLoad,
+  onSettled,
 }: ReaderImageProps) {
   const [prevSrc, setPrevSrc] = useState(src);
   const [currentSrc, setCurrentSrc] = useState<string>(() => ensureScrambledImageUrl(src));
@@ -36,7 +46,7 @@ export const ReaderImage = React.memo(function ReaderImage({
   const [isInViewportOrNear, setIsInViewportOrNear] = useState(
     () => priority || (typeof window !== 'undefined' && typeof IntersectionObserver === 'undefined')
   );
-  const [measuredHeight, setMeasuredHeight] = useState<number | null>(null);
+  const [measuredSize, setMeasuredSize] = useState<PageSize | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const retryTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -47,7 +57,7 @@ export const ReaderImage = React.memo(function ReaderImage({
     setStatus('loading');
     setRetryCount(0);
     setIsRetrying(false);
-    setMeasuredHeight(null);
+    setMeasuredSize(null);
     if (priority) {
       setIsInViewportOrNear(true);
     }
@@ -98,6 +108,7 @@ export const ReaderImage = React.memo(function ReaderImage({
 
   const handleAutoFallback = useCallback(() => {
     const fileId = extractDriveImageId(src);
+    onSettled?.();
 
     if (retryCount === 0 && fileId) {
       // First retry: switch to internal proxy endpoint which generates fresh server signature on the fly
@@ -119,7 +130,7 @@ export const ReaderImage = React.memo(function ReaderImage({
       // Exhausted automatic retries, show manual retry UI
       setStatus('error');
     }
-  }, [src, retryCount]);
+  }, [src, retryCount, onSettled]);
 
   const handleManualRetry = () => {
     const fileId = extractDriveImageId(src);
@@ -135,25 +146,28 @@ export const ReaderImage = React.memo(function ReaderImage({
     setTimeout(() => setIsRetrying(false), 500);
   };
 
-  const handleLoaded = useCallback(() => {
-    setStatus('loaded');
-    if (containerRef.current) {
-      const h = containerRef.current.offsetHeight;
-      if (h > 50) {
-        setMeasuredHeight(h);
-      }
-    }
-    onLoad?.();
-  }, [onLoad]);
+  const handleLoaded = useCallback(
+    (size: PageSize) => {
+      setStatus('loaded');
+      if (size.width > 0 && size.height > 0) setMeasuredSize(size);
+      onLoad?.();
+      onSettled?.(size);
+    },
+    [onLoad, onSettled]
+  );
 
   const scrambleMeta = useMemo(() => parseScrambleParams(currentSrc), [currentSrc]);
+
+  // Khung luôn giữ đúng tỉ lệ trang: trước khi tải dùng kích thước dự kiến, sau đó dùng kích thước thật.
+  // Nhờ vậy ảnh hiện ra không đẩy nội dung, và trang đã giải phóng khỏi RAM vẫn giữ nguyên chiều cao kể cả khi xoay máy.
+  const frame = measuredSize ?? { width, height };
 
   return (
     <div
       ref={containerRef}
-      style={measuredHeight ? { minHeight: `${measuredHeight}px` } : undefined}
-      className={`relative w-full overflow-hidden flex items-center justify-center ${
-        status === 'loaded' ? '' : 'min-h-[300px] bg-muted/10'
+      style={{ aspectRatio: `${frame.width} / ${frame.height}` }}
+      className={`relative w-full overflow-hidden flex items-stretch justify-center ${
+        status === 'loaded' ? '' : 'bg-muted/10'
       }`}
     >
       {/* Loading Skeleton & Indicator (không dùng backdrop-blur/bounce trên hàng chục trang cùng lúc) */}
@@ -189,7 +203,7 @@ export const ReaderImage = React.memo(function ReaderImage({
       )}
 
       {/* Main Image - Smart Loaded (ScrambledCanvas for anti-scrape, Image for regular) */}
-      {isInViewportOrNear && currentSrc && (
+      {isInViewportOrNear && !hold && currentSrc && (
         scrambleMeta.isScrambled ? (
           <ScrambledCanvas
             src={currentSrc}
@@ -200,6 +214,7 @@ export const ReaderImage = React.memo(function ReaderImage({
             idx={idx}
             className={className}
             showLoadingSkeleton={false}
+            fetchPriority={lead ? 'high' : 'low'}
             onLoad={handleLoaded}
             onError={handleAutoFallback}
           />
@@ -214,7 +229,9 @@ export const ReaderImage = React.memo(function ReaderImage({
             }`}
             unoptimized
             priority={priority}
-            onLoad={handleLoaded}
+            onLoad={(e) =>
+              handleLoaded({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })
+            }
             onError={handleAutoFallback}
           />
         )

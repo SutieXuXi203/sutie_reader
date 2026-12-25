@@ -98,6 +98,8 @@ let cachedBookmarks: BookmarkItem[] = [];
 let cachedBookmarksKey = '';
 let cachedTags: { _id: string; name: string }[] = [];
 let lastFetchTime = 0;
+// Payload SSR đã dùng: khi quay lại bằng nút Back, router trả đúng object cũ nên bookmark trong đó có thể đã lỗi thời
+const consumedBookmarkPayloads = new WeakSet<BookmarkItem[]>();
 
 async function fetchJsonWithTimeout<T>(
   url: string,
@@ -155,9 +157,11 @@ async function loadTagsFromApi(): Promise<{ _id: string; name: string }[]> {
 interface HomeContentProps {
   initialPosts?: Post[];
   initialTags?: { _id: string; name: string }[];
+  /** `undefined` khi server chưa lấy được: client sẽ tự tải qua `GET /api/bookmarks`. */
+  initialBookmarks?: BookmarkItem[];
 }
 
-function HomeContent({ initialPosts = [], initialTags = [] }: HomeContentProps) {
+function HomeContent({ initialPosts = [], initialTags = [], initialBookmarks }: HomeContentProps) {
   const { user, isLoading: isAuthLoading, isAdmin } = useAuth();
   const { isPreloading } = usePreloader();
   const shouldAutoOpenAuth = !isPreloading && !isAuthLoading && !user;
@@ -180,8 +184,11 @@ function HomeContent({ initialPosts = [], initialTags = [] }: HomeContentProps) 
       ? cachedPosts
       : initialPosts;
   const initialTagState = cachedTags.length > 0 ? cachedTags : initialTags;
+  const [freshBookmarks] = useState(() =>
+    user?.id && initialBookmarks && !consumedBookmarkPayloads.has(initialBookmarks) ? initialBookmarks : undefined
+  );
   const initialBookmarkState =
-    user?.id && cachedBookmarksKey === currentCacheKey ? cachedBookmarks : [];
+    freshBookmarks ?? (user?.id && cachedBookmarksKey === currentCacheKey ? cachedBookmarks : []);
   const [bookmarks, setBookmarks] = useState<BookmarkItem[]>(initialBookmarkState);
   const [posts, setPosts] = useState<Post[]>(initialPostState);
   const [standaloneTags, setStandaloneTags] = useState<{ _id: string; name: string }[]>(initialTagState);
@@ -190,6 +197,9 @@ function HomeContent({ initialPosts = [], initialTags = [] }: HomeContentProps) 
   const savedPage = useSyncExternalStore(subscribeNoop, readSavedHomePage, () => 1);
   const [pageOverride, setPageOverride] = useState<number | null>(null);
   const currentPage = pageOverride ?? savedPage;
+  // Nút phân trang và ô sắp xếp phản hồi ngay, 12 thẻ mới được dựng ở lượt render ưu tiên thấp để không giữ luồng chính
+  const deferredPage = useDeferredValue(currentPage);
+  const deferredSortOption = useDeferredValue(sortOption);
 
   const setCurrentPage = useCallback((page: number | ((prev: number) => number)) => {
     setPageOverride(prev => {
@@ -215,7 +225,7 @@ function HomeContent({ initialPosts = [], initialTags = [] }: HomeContentProps) 
         window.scrollTo(0, 0);
       }
     }
-  }, [currentPage]);
+  }, [deferredPage]);
 
   const itemsPerPage = 12;
   const [isSearchComposing, setIsSearchComposing] = useState(false);
@@ -343,7 +353,11 @@ function HomeContent({ initialPosts = [], initialTags = [] }: HomeContentProps) 
       isInitialMount.current = false;
       prevUserIdRef.current = userId;
       prevUserRoleRef.current = userRole;
-      if (userId) {
+      if (userId && freshBookmarks) {
+        consumedBookmarkPayloads.add(freshBookmarks);
+        cachedBookmarks = freshBookmarks;
+        cachedBookmarksKey = currentCacheKey;
+      } else if (userId) {
         void loadBookmarks(currentCacheKey);
       } else {
         cachedBookmarks = [];
@@ -382,7 +396,7 @@ function HomeContent({ initialPosts = [], initialTags = [] }: HomeContentProps) 
     return () => {
       cancelled = true;
     };
-  }, [userId, userRole, initialPosts.length, initialPostState.length, currentCacheKey]);
+  }, [userId, userRole, initialPosts.length, initialPostState.length, currentCacheKey, freshBookmarks]);
 
   const [prevInitialPosts, setPrevInitialPosts] = useState(initialPosts);
   if (prevInitialPosts !== initialPosts) {
@@ -408,36 +422,6 @@ function HomeContent({ initialPosts = [], initialTags = [] }: HomeContentProps) 
     setCurrentPage(1);
   }, [searchTerm, setCurrentPage]);
 
-  useEffect(() => {
-    const observer = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            entry.target.classList.add('reveal-visible');
-            observer.unobserve(entry.target);
-          }
-        });
-      },
-      { threshold: 0.01, rootMargin: '60px 0px 60px 0px' }
-    );
-    const observeAll = () => {
-      const elements = document.querySelectorAll('.reveal:not(.reveal-visible)');
-      elements.forEach((el) => {
-        const rect = el.getBoundingClientRect();
-        const inViewport = rect.bottom > -60 && rect.top < window.innerHeight + 60;
-        if (inViewport) {
-          el.classList.add('reveal-visible');
-        } else {
-          observer.observe(el);
-        }
-      });
-    };
-    observeAll();
-    return () => {
-      observer.disconnect();
-    };
-  }, [bookmarks.length, posts.length, user, isAuthLoading]);
-
   const deferredSearchTerm = useDeferredValue(searchTerm);
   const normalizedSearch = normalizeSearchText(isSearchComposing ? '' : deferredSearchTerm);
 
@@ -459,7 +443,7 @@ function HomeContent({ initialPosts = [], initialTags = [] }: HomeContentProps) 
       : [...posts];
 
     return basePosts.sort((a, b) => {
-      switch (sortOption) {
+      switch (deferredSortOption) {
         case 'newest':
           return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
         case 'oldest':
@@ -474,13 +458,14 @@ function HomeContent({ initialPosts = [], initialTags = [] }: HomeContentProps) 
           return 0;
       }
     });
-  }, [normalizedSearch, posts, searchablePosts, sortOption]);
+  }, [normalizedSearch, posts, searchablePosts, deferredSortOption]);
 
   const totalPages = Math.ceil(filteredPosts.length / itemsPerPage);
   const clampedPage = Math.max(1, Math.min(currentPage, Math.max(1, totalPages)));
+  const listPage = Math.max(1, Math.min(deferredPage, Math.max(1, totalPages)));
   const paginatedPosts = filteredPosts.slice(
-    (clampedPage - 1) * itemsPerPage,
-    clampedPage * itemsPerPage
+    (listPage - 1) * itemsPerPage,
+    listPage * itemsPerPage
   );
 
   const availableTags = useMemo(() => {
@@ -566,16 +551,11 @@ function HomeContent({ initialPosts = [], initialTags = [] }: HomeContentProps) 
         <main id="main-content" className="space-y-8">
 
           {user && bookmarks.length > 0 && (
-            <div className="reveal border border-border rounded-[8px] bg-card p-5 md:p-6 shadow-sm">
-              <motion.div
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.24, ease: APPLE_EASE }}
-                className="flex items-center gap-2 mb-4"
-              >
+            <div className="enter-up enter-up-8 enter-up-section border border-border rounded-[8px] bg-card p-5 md:p-6 shadow-sm">
+              <div className="enter-up flex items-center gap-2 mb-4">
                 <AnimatedBookmarkCheck className="w-4 h-4 text-primary" />
                 <h2 className="text-xs font-bold uppercase tracking-wider text-foreground">Đang đọc dở</h2>
-              </motion.div>
+              </div>
 
               <div className="flex gap-4 overflow-x-auto -mt-1 pt-1 pb-2 no-scrollbar">
                 <AnimatePresence initial={false}>
@@ -607,11 +587,13 @@ function HomeContent({ initialPosts = [], initialTags = [] }: HomeContentProps) 
 
                       <Link href={`/posts/${bm.postId}`} prefetch={false} className="block">
                         <div className="relative h-32 bg-secondary/30 overflow-hidden">
-                          {bm.post.images[0] && (
+                          {/* Khi màn hình chờ còn che trang, chỉ tải bìa trong khung nhìn để không tranh băng thông làm nó tắt muộn */}
+                          {bm.post.images[0] && (index < 2 || !isPreloading) && (
                             <Image
                               src={getOptimizedImageUrl(bm.post.images[0])}
                               alt={bm.post.title}
                               fill
+                              priority={index < 2}
                               className={cn(
                                 "object-cover object-top group-hover:scale-105 transition-[transform,filter] duration-500",
                                 blurMode === 'blur' && "blur-xl scale-110 brightness-90 saturate-75 group-hover:blur-none group-hover:brightness-100 group-hover:saturate-100"
@@ -663,24 +645,14 @@ function HomeContent({ initialPosts = [], initialTags = [] }: HomeContentProps) 
           )}
 
           {user && (
-            <div className="reveal border border-border rounded-[8px] bg-card p-5 md:p-6 shadow-sm">
+            <div className="enter-up enter-up-8 enter-up-section border border-border rounded-[8px] bg-card p-5 md:p-6 shadow-sm">
               <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between mb-6 gap-3.5 sm:gap-4 border-b border-border/50 pb-4">
-                <motion.div
-                  initial={{ opacity: 0, y: 6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.24, ease: APPLE_EASE }}
-                  className="shrink-0"
-                >
+                <div className="enter-up shrink-0">
                   <p className="text-xs font-bold uppercase tracking-wider text-primary mb-1">Thư viện</p>
                   <h1 className="text-base sm:text-lg font-extrabold text-foreground font-sans">Danh sách truyện</h1>
-                </motion.div>
+                </div>
 
-                <motion.div
-                  initial={{ opacity: 0, y: 6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.24, delay: 0.04, ease: APPLE_EASE }}
-                  className="w-full lg:w-auto flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-2.5"
-                >
+                <div className="enter-up w-full lg:w-auto flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-2.5" style={{ animationDelay: '40ms' }}>
                   <div className="relative group flex-1 sm:w-auto lg:w-[210px] xl:w-[240px] lg:flex-initial min-w-0">
                     <span className="pointer-events-none absolute left-2.5 sm:left-3 top-1/2 z-10 -translate-y-1/2 text-primary/80 transition-colors group-focus-within:text-primary">
                       <Search className="w-3.5 h-3.5" />
@@ -801,7 +773,7 @@ function HomeContent({ initialPosts = [], initialTags = [] }: HomeContentProps) 
                     </Select>
                   </div>
                 </div>
-              </motion.div>
+              </div>
             </div>
 
               {isLoading ? (
@@ -825,16 +797,10 @@ function HomeContent({ initialPosts = [], initialTags = [] }: HomeContentProps) 
                 <>
                   <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-3 sm:gap-4 auto-rows-max content-start">
                     {paginatedPosts.map((post, index) => (
-                      <motion.div
+                      <div
                         key={post._id}
-                        initial={{ opacity: 0, y: 10 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{
-                          duration: 0.24,
-                          delay: Math.min(index, 8) * 0.03,
-                          ease: APPLE_EASE,
-                        }}
-                        className="h-full"
+                        className="enter-up enter-up-10 h-full"
+                        style={{ animationDelay: `${Math.min(index, 8) * 30}ms` }}
                       >
                         <PostCard
                           post={post}
@@ -842,9 +808,12 @@ function HomeContent({ initialPosts = [], initialTags = [] }: HomeContentProps) 
                           onUpdate={handlePostUpdated}
                           availableTags={availableTags}
                           compact
-                          priority={index < 4}
+                          // Có "Đang đọc dở" ở trên thì bìa của mục đó mới là ảnh đầu trang; danh sách bên dưới tải theo lazy mặc định
+                          priority={index < 4 && bookmarks.length === 0}
+                          // Màn hình chờ đợi sự kiện `load`: bìa ngoài khung nhìn đầu tiên tải sau để nó tắt sớm hơn trên mạng chậm
+                          deferCover={isPreloading && index >= 4}
                         />
-                      </motion.div>
+                      </div>
                     ))}
                   </div>
 
